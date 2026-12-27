@@ -1,0 +1,902 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai-sast report</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='3' fill='%230F1720'/%3E%3Cg fill='none' stroke-linecap='square' stroke-width='6'%3E%3Cpath d='M6 15V6h9M33 6h9v9M42 33v9h-9M15 42H6v-9' stroke='%23FFFFFF'/%3E%3Cpath d='M15 24h19' stroke='%23F27B3A'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   ai-sast report — design tokens
+   ============================================================ */
+:root {
+  --bg: #0b0d11; --panel: #12151b; --panel-2: #181c24; --panel-3: #1f242e;
+  --line: #232833; --line-strong: #333a47; --line-soft: #1a1f27;
+  --text: #e8ebf0; --muted: #8d95a5; --faint: #5b6371;
+  --accent: #7c9cff; --accent-soft: rgba(124, 156, 255, .13);
+  --signal: #F27B3A;
+  --critical: #ff5470; --high: #ff9558; --medium: #f5c451; --low: #4cc9f0; --info: #97a2b1;
+  --ok: #3ecf8e;
+  --hit: rgba(255, 149, 88, .12); --code-bg: #080a0e;
+  --radius: 12px; --radius-sm: 8px;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.22);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f7f8fa; --panel: #ffffff; --panel-2: #f4f6f9; --panel-3: #eceff4;
+    --line: #e4e8ee; --line-strong: #cfd5de; --line-soft: #eef1f5;
+    --text: #101418; --muted: #5d6675; --faint: #8b93a1;
+    --accent: #3358d4; --accent-soft: rgba(51, 88, 212, .09);
+    --signal: #E8590C;
+    --critical: #c9002f; --high: #c2500a; --medium: #97700a; --low: #0a7396; --info: #64707e;
+    --ok: #0f8a58;
+    --hit: rgba(194, 80, 10, .09); --code-bg: #fbfcfd;
+    --shadow: 0 1px 2px rgba(16,20,24,.05), 0 6px 20px rgba(16,20,24,.06);
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f7f8fa; --panel: #ffffff; --panel-2: #f4f6f9; --panel-3: #eceff4;
+  --line: #e4e8ee; --line-strong: #cfd5de; --line-soft: #eef1f5;
+  --text: #101418; --muted: #5d6675; --faint: #8b93a1;
+  --accent: #3358d4; --accent-soft: rgba(51, 88, 212, .09);
+  --signal: #E8590C;
+  --critical: #c9002f; --high: #c2500a; --medium: #97700a; --low: #0a7396; --info: #64707e;
+  --ok: #0f8a58;
+  --hit: rgba(194, 80, 10, .09); --code-bg: #fbfcfd;
+  --shadow: 0 1px 2px rgba(16,20,24,.05), 0 6px 20px rgba(16,20,24,.06);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* ============================================================
+   Top bar
+   ============================================================ */
+.top {
+  position: sticky; top: 0; z-index: 40; border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: saturate(180%) blur(14px);
+}
+.top-in {
+  max-width: 1400px; margin: 0 auto; padding: 0 24px;
+  height: 58px; display: flex; align-items: center; gap: 14px;
+}
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+.brand .mark { width: 26px; height: 26px; display: grid; place-items: center; flex: 0 0 auto; }
+.brand .mark svg { width: 24px; height: 24px; }
+.brand .mark .flag { stroke: var(--signal); }
+.brand .sep { color: var(--faint); font-weight: 400; margin: 0 2px; }
+.brand .sub { color: var(--muted); font-weight: 450; font-size: 13.5px; }
+.top .spacer { flex: 1 1 auto; min-width: 0; }
+.metric {
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+  font: 11.5px var(--mono); white-space: nowrap;
+}
+.metric b { color: var(--text); font-weight: 600; }
+.metric .pct { color: var(--faint); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 34px; padding: 0 13px; border-radius: var(--radius-sm); cursor: pointer;
+  border: 1px solid var(--line-strong); background: var(--panel); color: var(--text);
+  white-space: nowrap; transition: border-color .13s, background .13s;
+}
+.btn:hover { border-color: var(--faint); background: var(--panel-2); }
+.btn svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.btn.icon { width: 34px; padding: 0; }
+.btn.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+
+.menu { position: relative; }
+.menu-list {
+  position: absolute; right: 0; top: 42px; min-width: 200px; padding: 6px; z-index: 50;
+  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--shadow);
+}
+.menu-list a {
+  display: flex; justify-content: space-between; gap: 16px; padding: 8px 10px; border-radius: 6px;
+  color: var(--text); text-decoration: none; font-size: 13px;
+}
+.menu-list a:hover { background: var(--panel-2); }
+.menu-list a:hover { text-decoration: none; }
+.menu-list small { color: var(--faint); font-family: var(--mono); font-size: 11px; }
+
+/* ============================================================
+   Page shell
+   ============================================================ */
+.page { max-width: 1400px; margin: 0 auto; padding: 26px 24px 80px; }
+.eyebrow {
+  font: 600 10.5px var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--faint);
+}
+h1 { margin: 5px 0 0; font-size: 25px; font-weight: 680; letter-spacing: -.028em; }
+.subline {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 14px; margin-top: 9px;
+  color: var(--muted); font-size: 12.5px;
+}
+.subline .path { font-family: var(--mono); font-size: 12px; color: var(--text); opacity: .8; }
+.subline .dot { color: var(--faint); }
+.subline b { color: var(--text); font-weight: 600; }
+
+/* Banner */
+.banner {
+  display: flex; gap: 12px; align-items: flex-start; margin: 18px 0 0; padding: 13px 15px;
+  border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel);
+}
+.banner.error { border-color: color-mix(in srgb, var(--critical) 55%, transparent); background: color-mix(in srgb, var(--critical) 8%, var(--panel)); }
+.banner .log { margin: 6px 0 0; font: 11.5px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; max-height: 120px; overflow: auto; }
+
+/* ============================================================
+   Stat cards
+   ============================================================ */
+.cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+.card {
+  padding: 15px 17px 14px; border-radius: var(--radius); border: 1px solid var(--line);
+  background: var(--panel); min-width: 0;
+}
+.card .lab {
+  display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.card .lab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--faint)); flex: 0 0 auto; }
+.card .big { margin-top: 9px; font-size: 30px; font-weight: 680; letter-spacing: -.035em; line-height: 1.05; }
+.card .big small { font-size: 13px; font-weight: 550; color: var(--muted); letter-spacing: 0; margin-left: 3px; }
+.card .note { margin-top: 4px; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.muted .big { color: var(--faint); }
+
+/* Severity distribution card */
+.dist { grid-column: span 1; }
+.dist-bar { display: flex; gap: 2px; height: 6px; margin-top: 12px; border-radius: 99px; overflow: hidden; background: var(--panel-3); }
+.dist-bar i { display: block; height: 100%; background: var(--c); }
+.dist-legend { display: flex; justify-content: space-between; gap: 4px; margin-top: 9px; }
+.dist-legend span { display: grid; justify-items: center; gap: 1px; font-size: 10px; color: var(--faint); }
+.dist-legend b { font-size: 12px; color: var(--text); font-weight: 650; }
+.dist-link { font-size: 10.5px; color: var(--faint); text-align: right; margin-top: 6px; }
+
+/* ============================================================
+   Layout: sidebar + results
+   ============================================================ */
+.layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 26px; margin-top: 26px; align-items: start; }
+
+.side { position: sticky; top: 80px; display: grid; gap: 22px; }
+.sgroup > .gl {
+  font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint);
+  margin-bottom: 9px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.opts { display: grid; gap: 1px; }
+.opt {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 8px; border-radius: 7px;
+  border: 0; background: none; cursor: pointer; text-align: left; color: var(--muted); font-size: 13px;
+  transition: background .12s, color .12s;
+}
+.opt:hover { background: var(--panel-2); color: var(--text); }
+.opt[aria-pressed="true"] { color: var(--text); background: var(--accent-soft); }
+.opt .box {
+  width: 15px; height: 15px; flex: 0 0 auto; border-radius: 4px; border: 1.5px solid var(--line-strong);
+  display: grid; place-items: center; background: transparent; transition: background .12s, border-color .12s;
+}
+.opt[aria-pressed="true"] .box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.opt .box svg { width: 10px; height: 10px; opacity: 0; }
+.opt[aria-pressed="true"] .box svg { opacity: 1; }
+.opt.radio .box { border-radius: 50%; }
+.opt.radio[aria-pressed="true"] .box { background: var(--accent); border-color: var(--accent); }
+.opt.radio[aria-pressed="true"] .box::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #fff; }
+.opt .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt .ct { font: 11px var(--mono); color: var(--faint); flex: 0 0 auto; }
+.opt[aria-pressed="true"] .ct { color: var(--text); opacity: .75; }
+.opt[disabled] { opacity: .38; cursor: not-allowed; }
+.opt .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: 0 0 auto; }
+.side select { width: 100%; height: 33px; padding: 0 9px; border-radius: var(--radius-sm);
+               border: 1px solid var(--line-strong); background: var(--panel); font-size: 12.5px; }
+.linkish { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 11.5px; }
+.linkish:hover { text-decoration: underline; }
+
+/* ============================================================
+   Results
+   ============================================================ */
+.results { min-width: 0; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; margin-bottom: 12px; }
+.search {
+  flex: 1 1 260px; min-width: 180px; height: 36px; padding: 0 12px 0 34px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong); background: var(--panel) no-repeat 11px 50% / 15px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d95a5' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+}
+.toolbar select { height: 36px; padding: 0 9px; border-radius: var(--radius-sm);
+                  border: 1px solid var(--line-strong); background: var(--panel); font-size: 13px; max-width: 220px; }
+
+.countbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; min-height: 24px; }
+.count { font-size: 12.5px; color: var(--muted); }
+.count b { color: var(--text); font-weight: 650; }
+.pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 5px 2px 8px; border-radius: 6px;
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  font: 11.5px var(--mono); color: var(--text);
+}
+.pill button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; }
+.pill button:hover { color: var(--critical); }
+
+/* Empty state */
+.empty {
+  display: grid; justify-items: center; gap: 6px; text-align: center; padding: 56px 20px;
+  border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--muted);
+}
+.empty strong { color: var(--text); font-size: 15px; }
+.empty .btn { margin-top: 10px; }
+
+/* ============================================================
+   Finding rows
+   ============================================================ */
+.list { display: grid; gap: 8px; }
+.finding {
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+  overflow: hidden; transition: border-color .13s;
+}
+.finding:hover { border-color: var(--line-strong); }
+.finding.open { border-color: var(--line-strong); box-shadow: var(--shadow); }
+.row {
+  width: 100%; display: grid; grid-template-columns: 74px minmax(0, 1fr) 104px 16px; gap: 14px;
+  align-items: center; padding: 13px 16px; border: 0; background: none; text-align: left; cursor: pointer;
+}
+.row:hover { background: var(--panel-2); }
+.sev {
+  justify-self: start; font: 650 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em;
+  padding: 4px 7px; border-radius: 5px; color: var(--c);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 32%, transparent); white-space: nowrap;
+}
+.title { font-weight: 600; font-size: 14px; letter-spacing: -.008em; }
+.sub { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 9px; margin-top: 3px; color: var(--muted); font-size: 12px; }
+.sub .loc { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.sub .loc b { color: var(--text); font-weight: 500; opacity: .85; }
+.tag {
+  font: 10.5px var(--mono); padding: 1.5px 6px; border-radius: 5px;
+  background: var(--panel-3); border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+}
+.tag.ai { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: var(--accent-soft); }
+.tag.warn { color: var(--medium); border-color: color-mix(in srgb, var(--medium) 32%, transparent); }
+.conf { display: grid; justify-items: end; gap: 5px; font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+.bar { width: 62px; height: 3px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--c); }
+.chev { width: 15px; height: 15px; color: var(--faint); transition: transform .15s; justify-self: end; }
+.finding.open .chev { transform: rotate(90deg); }
+
+.body { padding: 4px 18px 18px 106px; display: grid; gap: 13px; }
+.body p { margin: 0; max-width: 80ch; font-size: 13.5px; }
+.box { border-radius: var(--radius-sm); padding: 11px 13px; background: var(--panel-2); border: 1px solid var(--line); }
+.box h4 { margin: 0 0 5px; font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.box p { white-space: pre-wrap; font-size: 13px; }
+.box.fix { border-left: 2px solid var(--ok); }
+.flow { font-family: var(--mono); font-size: 12px; }
+.code { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--code-bg); overflow: auto; }
+.code-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 12px;
+  border-bottom: 1px solid var(--line); font: 11.5px var(--mono); color: var(--muted);
+}
+.code-head button { border: 0; background: none; color: var(--muted); cursor: pointer; font: 11.5px var(--mono); }
+.code-head button:hover { color: var(--text); }
+table.src { border-collapse: collapse; width: 100%; font: 12px/1.62 var(--mono); }
+table.src td { padding: 0 12px; white-space: pre; vertical-align: top; }
+table.src td.n { width: 1%; text-align: right; color: var(--faint); user-select: none; padding-right: 10px; }
+table.src tr.hit { background: var(--hit); }
+table.src tr.hit td.n { color: var(--c); box-shadow: inset 2px 0 0 var(--c); }
+.ids { color: var(--faint); font: 11px var(--mono); }
+
+/* ============================================================
+   Scanned files panel
+   ============================================================ */
+.files-panel { margin-top: 18px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); }
+.files-panel > summary {
+  cursor: pointer; padding: 13px 17px; display: flex; align-items: center; gap: 11px;
+  list-style: none; user-select: none;
+}
+.files-panel > summary::-webkit-details-marker { display: none; }
+.files-panel > summary .caret { width: 14px; height: 14px; color: var(--faint); transition: transform .15s; flex: 0 0 auto; }
+.files-panel[open] > summary .caret { transform: rotate(90deg); }
+.files-panel > summary .h { font-weight: 600; font-size: 13.5px; white-space: nowrap; }
+.files-panel > summary .sub2 { color: var(--faint); font: 11.5px var(--mono); }
+.files-body { padding: 0 17px 16px; }
+.files-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 11px; }
+.files-tools .search { height: 33px; flex: 1 1 200px; }
+.files-tools select { height: 33px; padding: 0 9px; border-radius: var(--radius-sm);
+                      border: 1px solid var(--line-strong); background: var(--panel); font-size: 12.5px; }
+.files-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+table.files { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; }
+table.files th {
+  text-align: left; padding: 8px 12px; font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--faint); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel-2);
+}
+table.files td { padding: 6px 12px; border-bottom: 1px solid var(--line-soft); }
+table.files tbody tr:last-child td { border-bottom: 0; }
+table.files tbody tr:hover { background: var(--panel-2); }
+table.files td.path { font-family: var(--mono); font-size: 11.5px; overflow: hidden; }
+table.files td.path .p { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.files td.path .dir { color: var(--faint); }
+table.files th.num, table.files td.num { text-align: right; width: 86px; white-space: nowrap; }
+table.files th.lang, table.files td.lang { width: 112px; white-space: nowrap; }
+table.files th.ai, table.files td.ai { width: 52px; white-space: nowrap; text-align: center; }
+.badge {
+  display: inline-block; padding: 1px 6px; border-radius: 5px; font: 10.5px var(--mono);
+  border: 1px solid var(--line); background: var(--panel-3); color: var(--muted);
+}
+.badge.ai { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 38%, transparent); background: var(--accent-soft); }
+.badge.n { color: var(--text); }
+.files-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px;
+              color: var(--faint); font-size: 11.5px; font-family: var(--mono); }
+.files-foot .more { color: var(--accent); border: 0; background: none; cursor: pointer; font: inherit; font-family: var(--sans); font-size: 12px; }
+.files-foot .more:hover { text-decoration: underline; }
+
+/* Severity color vars */
+.sev-critical { --c: var(--critical); } .sev-high { --c: var(--high); } .sev-medium { --c: var(--medium); }
+.sev-low { --c: var(--low); } .sev-info { --c: var(--info); }
+
+/* ============================================================
+   Responsive
+   ============================================================ */
+@media (max-width: 1180px) {
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dist { grid-column: span 3; }
+}
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; gap: 18px; }
+  .side { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .side .sgroup.wide { grid-column: span 2; }
+}
+@media (max-width: 760px) {
+  .top-in { gap: 8px; }
+  /* The token pill and model name are the first things to go: the numbers are repeated below. */
+  .metric.hide-md { display: none; }
+}
+@media (max-width: 700px) {
+  .page { padding: 20px 16px 60px; }
+  .top-in { padding: 0 14px; gap: 8px; }
+  .brand .sub, .brand .sep, .metric.hide-sm { display: none; }
+  .btn { padding: 0 10px; }
+  #export-btn { font-size: 0; gap: 0; width: 34px; padding: 0; }
+  #export-btn svg { width: 16px; height: 16px; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dist { grid-column: span 2; }
+  .side { grid-template-columns: 1fr; }
+  .side .sgroup.wide { grid-column: span 1; }
+  .row { grid-template-columns: 1fr auto 16px; gap: 10px; }
+  .row .sev { grid-column: 1 / -1; justify-self: start; }
+  .row .conf { display: none; }
+  .body { padding-left: 16px; }
+  table.files th.lang, table.files td.lang { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="square"><path d="M6 15V6h9M33 6h9v9M42 33v9h-9M15 42H6v-9"/><path d="M15 17h12M15 31h8"/><path class="flag" d="M15 24h19"/></svg></span>
+      <span>ai-sast</span>
+      <span class="sep">/</span>
+      <span class="sub">Security report</span>
+    </div>
+    <span class="spacer"></span>
+    <span class="metric hide-md" id="tokens-chip" hidden></span>
+    <span class="metric hide-sm" id="model"></span>
+    <div class="menu">
+      <button class="btn" id="export-btn" aria-haspopup="true" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
+        Export
+      </button>
+      <div class="menu-list" id="export-menu" hidden>
+        <a href="/report.sarif" download>SARIF <small>.sarif</small></a>
+        <a href="/report.json" download>JSON <small>.json</small></a>
+        <a href="/report.md" download>Markdown <small>.md</small></a>
+        <a href="/report.html" download>HTML / Print to PDF <small>.html</small></a>
+      </div>
+    </div>
+    <button class="btn icon" id="theme" aria-label="Toggle theme" title="Toggle theme">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="page">
+  <div class="eyebrow">Static analysis · findings</div>
+  <h1>Security scan report</h1>
+  <div class="subline" id="subline"></div>
+
+  <div id="banner"></div>
+
+  <section class="cards" id="totals" aria-label="Totals"></section>
+
+  <div class="layout">
+    <aside class="side" aria-label="Filters">
+      <div class="sgroup">
+        <div class="gl">Severity</div>
+        <div class="opts" id="sev-chips" role="group" aria-label="Filter by severity"></div>
+      </div>
+      <div class="sgroup">
+        <div class="gl">
+          <span>Vulnerability type</span>
+          <button class="linkish" id="vuln-clear" type="button">Clear</button>
+        </div>
+        <div class="opts" id="vuln-chips" role="group" aria-label="Filter by vulnerability type"></div>
+      </div>
+      <div class="sgroup">
+        <div class="gl">Source</div>
+        <div class="opts" id="source" role="group" aria-label="Filter by source"></div>
+      </div>
+      <div class="sgroup">
+        <div class="gl">File</div>
+        <select id="file" aria-label="Filter by file"><option value="">All files</option></select>
+      </div>
+    </aside>
+
+    <section class="results" aria-label="Findings">
+      <div class="toolbar">
+        <input class="search" id="q" type="search" placeholder="Search title, file, CWE, explanation…" aria-label="Search findings">
+        <select id="sort" aria-label="Sort findings">
+          <option value="severity">Sort by severity</option>
+          <option value="confidence">Sort by confidence</option>
+          <option value="file">Sort by file</option>
+        </select>
+      </div>
+      <div class="countbar" id="active-filters" aria-live="polite"></div>
+      <section class="list" id="list"></section>
+
+      <details class="files-panel" id="files-panel">
+        <summary>
+          <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          <span class="h">Scanned files</span>
+          <span class="sub2" id="files-count"></span>
+        </summary>
+        <div class="files-body">
+          <div class="files-tools">
+            <input class="search" id="file-q" type="search" placeholder="Filter files by path…" aria-label="Filter scanned files">
+            <select id="file-show" aria-label="Which files to list">
+              <option value="all">All scanned files</option>
+              <option value="findings">Only files with findings</option>
+              <option value="reviewed">Only AI-reviewed files</option>
+            </select>
+            <select id="file-sort" aria-label="Sort files">
+              <option value="findings">Sort: most findings</option>
+              <option value="path">Sort: path</option>
+            </select>
+          </div>
+          <div class="files-scroll"><table class="files">
+            <thead><tr><th>File</th><th class="lang">Language</th><th class="num">Findings</th><th class="ai">AI</th></tr></thead>
+            <tbody id="files-body"></tbody>
+          </table></div>
+          <div class="files-foot"><span id="files-shown"></span><button class="more" id="files-more" type="button" hidden>Show more</button></div>
+        </div>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script>
+const SEVS = ['critical', 'high', 'medium', 'low', 'info']
+const state = { data: null, sev: new Set(), vuln: new Set(), source: 'all', q: '', file: '',
+                sort: 'severity', open: new Set(), showAllVuln: false,
+                fileQ: '', fileShow: 'all', fileSort: 'findings', fileLimit: 100 }
+const $ = (id) => document.getElementById(id)
+
+// Builds DOM with textContent only: findings carry model output and must never be parsed as HTML.
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag)
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue
+    if (k === 'class') el.className = v
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
+    else el.setAttribute(k, v === true ? '' : v)
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid))
+  return el
+}
+const svg = (d) => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor')
+  s.setAttribute('stroke-width', '2.2'); s.setAttribute('class', 'chev'); s.setAttribute('aria-hidden', 'true')
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.append(p)
+  return s
+}
+
+const isAI = (f) => f.source === 'llm-review'
+function fmtSecs(s) { s = Math.round(s); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s` }
+
+const SEV_RANK = { critical: 4, high: 3, medium: 2, low: 1, info: 0 }
+
+// A finding's "vulnerability type": its CWE when the model/rule named one, else its rule id.
+const vulnOf = (f) => f.cwe || f.rule_id
+function vulnLabel(f) { return f.cwe || f.rule_id }
+
+function filtered() {
+  const q = state.q.trim().toLowerCase()
+  const out = state.data.findings.filter((f) =>
+    (!state.sev.size || state.sev.has(f.severity)) &&
+    (!state.vuln.size || state.vuln.has(vulnOf(f))) &&
+    (state.source === 'all' || (state.source === 'ai') === isAI(f)) &&
+    (!state.file || f.file === state.file) &&
+    (!q || [f.title, f.file, f.cwe, f.rule_id, f.explanation, f.data_flow, f.fix].join(' ').toLowerCase().includes(q)))
+  const cmp = {
+    severity: (a, b) => (SEV_RANK[b.severity] - SEV_RANK[a.severity]) || (b.confidence - a.confidence) ||
+                        a.file.localeCompare(b.file) || (a.start_line - b.start_line),
+    confidence: (a, b) => (b.confidence - a.confidence) || (SEV_RANK[b.severity] - SEV_RANK[a.severity]) ||
+                          a.file.localeCompare(b.file),
+    file: (a, b) => a.file.localeCompare(b.file) || (a.start_line - b.start_line),
+  }[state.sort]
+  return out.sort(cmp)
+}
+
+function renderHeader(d) {
+  const st = d.stats || {}
+  const $model = $('model')
+  if ($model) $model.textContent = d.model || 'no model'
+  $('tokens-chip').hidden = true
+
+  const bits = []
+  if (d.target) bits.push(h('span', { class: 'path', title: d.target }, d.target))
+  if (st.files != null) bits.push(h('span', {}, h('b', {}, st.files.toLocaleString()), ' files scanned'))
+  if (st.candidates != null) bits.push(h('span', {}, h('b', {}, st.candidates.toLocaleString()), ' rule hits'))
+  if (st.reviewed != null) bits.push(h('span', {}, h('b', {}, st.reviewed.toLocaleString()), ' files AI-reviewed'))
+  if (st.seconds != null) bits.push(h('span', {}, h('b', {}, fmtSecs(st.seconds)), ' scan time'))
+  if (st.finished_at) bits.push(h('span', {}, new Date(st.finished_at).toLocaleString()))
+  const sep = () => h('span', { class: 'dot' }, '·')
+  $('subline').replaceChildren(...bits.flatMap((b, i) => (i ? [sep(), b] : [b])))
+
+  const banner = $('banner')
+  banner.replaceChildren()
+  if (d.error) {
+    banner.append(h('div', { class: 'banner error', role: 'alert' },
+      h('div', {}, h('strong', {}, 'Showing the last readable report'), h('pre', { class: 'log' }, d.error))))
+  }
+}
+
+const FILE_PAGE = 100
+
+function renderFiles(d) {
+  const all = (d.stats && d.stats.scanned) || []
+  const findingCounts = {}
+  d.findings.forEach((f) => { findingCounts[f.file] = (findingCounts[f.file] || 0) + 1 })
+  // Older reports have no file list: fall back to the files that appear in findings.
+  const rows = all.length ? all : [...new Set(d.findings.map((f) => f.file))].sort()
+    .map((path) => ({ path, language: '', findings: findingCounts[path] || 0, reviewed: false }))
+
+  const q = state.fileQ.trim().toLowerCase()
+  let list = rows.filter((r) => (!q || r.path.toLowerCase().includes(q)))
+  if (state.fileShow === 'findings') list = list.filter((r) => r.findings > 0)
+  if (state.fileShow === 'reviewed') list = list.filter((r) => r.reviewed)
+  list.sort(state.fileSort === 'path'
+    ? (a, b) => a.path.localeCompare(b.path)
+    : (a, b) => (b.findings - a.findings) || a.path.localeCompare(b.path))
+
+  const withFindings = rows.filter((r) => r.findings > 0).length
+  const reviewed = rows.filter((r) => r.reviewed).length
+  $('files-count').textContent = `${rows.length.toLocaleString()} files scanned` +
+    (withFindings ? ` · ${withFindings} with findings` : '') + (reviewed ? ` · ${reviewed} AI-reviewed` : '')
+
+  const shown = list.slice(0, state.fileLimit)
+  $('files-body').replaceChildren(...shown.map((r) => {
+    const slash = r.path.lastIndexOf('/')
+    const dir = slash > 0 ? r.path.slice(0, slash + 1) : ''
+    const name = slash > 0 ? r.path.slice(slash + 1) : r.path
+    return h('tr', {},
+      h('td', { class: 'path', title: r.path },
+        h('span', { class: 'p' }, dir ? h('span', { class: 'dir' }, dir) : null, name)),
+      h('td', { class: 'lang' }, r.language ? h('span', { class: 'badge' }, r.language) : ''),
+      h('td', { class: 'num' }, r.findings ? h('span', { class: 'badge n' }, r.findings) : h('span', { style: 'color: var(--faint)' }, '0')),
+      h('td', { class: 'ai' }, r.reviewed ? h('span', { class: 'badge ai' }, 'AI') : ''))
+  }))
+  const rest = list.length - shown.length
+  $('files-shown').textContent = list.length
+    ? `Showing ${shown.length.toLocaleString()} of ${list.length.toLocaleString()} files`
+    : 'No files match.'
+  const more = $('files-more')
+  more.hidden = rest <= 0
+  more.textContent = `Show ${Math.min(FILE_PAGE, rest).toLocaleString()} more`
+}
+
+function renderTotals(d) {
+  const total = d.findings.length
+  const shown = filtered().length
+  const ai = d.findings.filter(isAI).length
+  const critHigh = d.findings.filter((f) => f.severity === 'critical' || f.severity === 'high').length
+  const files = new Set(d.findings.map((f) => f.file)).size
+  const st = d.stats || {}
+
+  const counts = Object.fromEntries(SEVS.map((s) => [s, 0]))
+  d.findings.forEach((f) => counts[f.severity]++)
+
+  const card = (label, value, note, dot) => h('div', { class: 'card' },
+    h('div', { class: 'lab' }, dot ? h('span', { class: 'dot', style: `--c: ${dot}` }) : null, label),
+    h('div', { class: 'big' }, value.toLocaleString()),
+    note ? h('div', { class: 'note' }, note) : null)
+
+  const cards = [
+    card('Total findings', total, shown === total ? 'nothing filtered' : `${shown.toLocaleString()} match filters`, 'var(--accent)'),
+    card('Critical + high', critHigh, critHigh ? 'needs attention first' : 'none', 'var(--critical)'),
+    card('From AI review', ai, total ? `${Math.round(100 * ai / total)}% of findings` : '', 'var(--accent)'),
+    card('Files affected', files, st.files ? `of ${st.files.toLocaleString()} scanned` : '', 'var(--faint)'),
+  ]
+
+  // Severity distribution
+  const distBar = h('div', { class: 'dist-bar' },
+    ...SEVS.filter((s) => counts[s]).map((s) => h('i', {
+      style: `--c: var(--${s}); flex: ${counts[s]} 0 0`, title: `${counts[s]} ${s}`,
+    })))
+  const legend = h('div', { class: 'dist-legend' }, ...SEVS.map((s) =>
+    h('span', { title: `Show only ${s}`, onclick: () => { state.sev.clear(); state.sev.add(s); render() },
+        style: 'cursor:pointer' },
+      h('b', {}, counts[s]), s[0].toUpperCase() + s.slice(1))))
+  cards.push(h('div', { class: 'card dist' },
+    h('div', { class: 'lab', style: 'justify-content:space-between' },
+      h('span', {}, 'Severity distribution'),
+      h('span', { style: 'font-size:10.5px;color:var(--faint)' }, 'click to filter')),
+    distBar, legend))
+
+  $('totals').replaceChildren(...cards)
+}
+
+function renderSummary(d) {
+  renderTotals(d)
+  renderControls(d)
+
+  const st = d.stats || {}
+  const tk = st.tokens || {}
+  if (tk.total) {
+    const chip = $('tokens-chip')
+    const pct = tk.limit ? (tk.fraction_of_limit * 100).toFixed(1) : ''
+    chip.replaceChildren(
+      h('span', {}, h('b', {}, tk.total.toLocaleString()), ' tok'),
+      tk.limit ? h('span', { class: 'pct' }, `· ${pct}% of ${tk.limit.toLocaleString()}`) : null)
+    chip.hidden = false
+    chip.title = `Model tokens: ${tk.total.toLocaleString()} total` +
+      (tk.limit ? ` of ${tk.limit.toLocaleString()}` : '') +
+      (tk.calls ? ` across ${tk.calls} calls` : '')
+  }
+
+  const files = [...new Set(d.findings.map((f) => f.file))].sort()
+  if (state.file && !files.includes(state.file)) state.file = ''
+  $('file').replaceChildren(h('option', { value: '' }, `All files (${files.length})`),
+    ...files.map((f) => h('option', { value: f, selected: f === state.file }, f)))
+}
+
+const CHECK = 'M20 6 9 17l-5-5'
+
+// A sidebar checkbox row. `radio` rows behave like a single-choice group.
+function optRow(opts) {
+  const { label, count, pressed, colorVar, onToggle, disabled, radio } = opts
+  return h('button', {
+    class: `opt${radio ? ' radio' : ''}`, type: 'button',
+    'aria-pressed': String(pressed), disabled: disabled || null,
+    onclick: onToggle,
+  },
+    h('span', { class: 'box', 'aria-hidden': 'true' }, radio ? null : svgPath(CHECK, 'check')),
+    colorVar ? h('span', { class: 'dot', style: `--c: ${colorVar}` }) : null,
+    h('span', { class: 'nm' }, label),
+    count != null ? h('span', { class: 'ct' }, count) : null)
+}
+
+function svgPath(d, cls) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none')
+  s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '3.5')
+  s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round')
+  if (cls) s.setAttribute('class', cls)
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.append(p)
+  return s
+}
+
+function sevColor(sev) { return `var(--${sev})` }
+
+// Vulnerability types present in this report, richest first.
+function vulnGroups(d) {
+  const map = new Map()
+  d.findings.forEach((f) => {
+    const key = vulnOf(f)
+    const g = map.get(key) || { key, cwe: f.cwe, rule: f.rule_id, count: 0, worst: 'info' }
+    g.count++
+    if (SEV_RANK[f.severity] > SEV_RANK[g.worst]) g.worst = f.severity
+    map.set(key, g)
+  })
+  return [...map.values()].sort((a, b) => (SEV_RANK[b.worst] - SEV_RANK[a.worst]) || (b.count - a.count))
+}
+
+function renderControls(d) {
+  const sevCounts = Object.fromEntries(SEVS.map((s) => [s, 0]))
+  d.findings.forEach((f) => sevCounts[f.severity]++)
+
+  // Severity: independent checkboxes; none selected means all.
+  $('sev-chips').replaceChildren(
+    optRow({ label: 'All severities', pressed: state.sev.size === 0, count: d.findings.length,
+             onToggle: () => { state.sev.clear(); render() } }),
+    ...SEVS.map((s) => optRow({
+      label: s[0].toUpperCase() + s.slice(1), count: sevCounts[s], colorVar: sevColor(s),
+      pressed: state.sev.has(s), disabled: !sevCounts[s],
+      onToggle: () => { state.sev.has(s) ? state.sev.delete(s) : state.sev.add(s); render() },
+    })))
+
+  // Vulnerability type: multi-select list of every CWE/rule in the report.
+  const groups = vulnGroups(d)
+  $('vuln-chips').replaceChildren(
+    optRow({ label: 'All types', pressed: state.vuln.size === 0, count: groups.length,
+             onToggle: () => { state.vuln.clear(); render() } }),
+    ...groups.map((g) => optRow({
+      label: g.cwe || g.rule, count: g.count, colorVar: sevColor(g.worst),
+      pressed: state.vuln.has(g.key),
+      onToggle: () => { state.vuln.has(g.key) ? state.vuln.delete(g.key) : state.vuln.add(g.key); render() },
+    })))
+
+  // Source: single choice.
+  const srcCounts = { all: d.findings.length, rules: 0, ai: 0 }
+  d.findings.forEach((f) => { isAI(f) ? srcCounts.ai++ : srcCounts.rules++ })
+  $('source').replaceChildren(...[['all', 'All sources'], ['rules', 'Rule engine'], ['ai', 'AI review']].map(([v, label]) =>
+    optRow({ label, count: srcCounts[v], radio: true, pressed: state.source === v,
+             onToggle: () => { state.source = v; render() } })))
+
+  // Active filters + result count.
+  const active = $('active-filters')
+  const pills = []
+  state.sev.forEach((s) => pills.push(['severity', s, () => { state.sev.delete(s); render() }]))
+  state.vuln.forEach((k) => pills.push(['type', k, () => { state.vuln.delete(k); render() }]))
+  if (state.source !== 'all') pills.push(['source', state.source === 'ai' ? 'AI review' : 'rule engine',
+                                          () => { state.source = 'all'; render() }])
+  if (state.file) pills.push(['file', state.file, () => { state.file = ''; render() }])
+  if (state.q.trim()) pills.push(['search', state.q.trim(), () => { state.q = ''; $('q').value = ''; render() }])
+
+  const shown = filtered().length
+  const total = d.findings.length
+  const head = h('span', { class: 'count' },
+    h('b', {}, shown.toLocaleString()), ` of ${total.toLocaleString()} findings`)
+  const parts = [head, ...pills.map(([kind, value, clear]) =>
+    h('span', { class: 'pill' }, `${kind}: ${value}`,
+      h('button', { type: 'button', title: 'Remove filter', 'aria-label': `Remove ${kind} filter`, onclick: clear }, '×')))]
+  if (pills.length) parts.push(h('button', { class: 'linkish', type: 'button', onclick: clearAllFilters }, 'Clear all'))
+  active.replaceChildren(...parts)
+}
+
+function clearAllFilters() {
+  state.sev.clear(); state.vuln.clear(); state.file = ''; state.q = ''
+  $('q').value = ''
+  render()
+}
+
+function codeBlock(f) {
+  if (!f.code || !f.code.length) return null
+  const loc = `${f.file}:${f.start_line}`
+  const copy = h('button', { type: 'button', onclick: async (e) => {
+    e.stopPropagation()
+    try { await navigator.clipboard.writeText(loc); copy.textContent = 'copied' } catch { copy.textContent = loc }
+    setTimeout(() => (copy.textContent = 'copy path'), 1200)
+  } }, 'copy path')
+  return h('div', { class: 'code' },
+    h('div', { class: 'code-head' }, h('span', {}, loc), copy),
+    h('table', { class: 'src' }, h('tbody', {}, f.code.map(([n, text]) =>
+      h('tr', { class: n >= f.start_line && n <= f.end_line ? 'hit' : null },
+        h('td', { class: 'n' }, n), h('td', {}, text || ' '))))))
+}
+
+function card(f) {
+  const open = state.open.has(f.fingerprint)
+  const cweLink = f.cwe && /^CWE-\d+$/.test(f.cwe)
+    ? h('a', { href: `https://cwe.mitre.org/data/definitions/${f.cwe.slice(4)}.html`, target: '_blank', rel: 'noreferrer',
+               onclick: (e) => e.stopPropagation() }, f.cwe)
+    : null
+  const pct = Math.round(f.confidence * 100)
+  const row = h('button', { class: 'row', 'aria-expanded': String(open), onclick: () => {
+      open ? state.open.delete(f.fingerprint) : state.open.add(f.fingerprint)
+      history.replaceState(null, '', open ? location.pathname : `#${f.fingerprint}`)
+      render()
+    } },
+    h('span', { class: 'sev' }, f.severity),
+    h('div', {},
+      h('div', { class: 'title' }, f.title),
+      h('div', { class: 'sub' },
+        h('span', { class: 'loc', title: `${f.file}:${f.start_line}` }, (() => {
+          const slash = f.file.lastIndexOf('/')
+          const base = slash > 0 ? f.file.slice(slash + 1) : f.file
+          return [slash > 0 ? h('span', {}, f.file.slice(0, slash + 1)) : null,
+                  h('b', {}, base), `:${f.start_line}`]
+        })()),
+        cweLink,
+        h('span', { class: `tag${isAI(f) ? ' ai' : ''}` }, isAI(f) ? 'AI review' : f.rule_id),
+        f.verdict === 'untriaged' ? h('span', { class: 'tag' }, 'untriaged') : null,
+        f.verdict === 'false_positive' ? h('span', { class: 'tag' }, 'false positive') : null)),
+    h('div', { class: 'conf', title: `Model confidence ${pct}%` },
+      h('span', {}, `${pct}%`), h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` }))),
+  )
+  row.append(svg('m9 6 6 6-6 6'))
+
+  const body = open && h('div', { class: 'body' },
+    h('p', {}, f.explanation),
+    f.data_flow && h('div', { class: 'box' }, h('h4', {}, 'Data flow'), h('p', { class: 'flow' }, f.data_flow)),
+    f.fix && h('div', { class: 'box fix' }, h('h4', {}, 'Fix'), h('p', {}, f.fix)),
+    codeBlock(f),
+    h('div', { class: 'ids' }, `fingerprint ${f.fingerprint} · confidence ${f.confidence.toFixed(2)} · ${f.verdict}`))
+
+  return h('article', { class: `finding sev-${f.severity}${open ? ' open' : ''}`, id: f.fingerprint }, row, body)
+}
+
+function render() {
+  const d = state.data
+  if (!d) return
+  renderHeader(d)
+  renderSummary(d)
+  renderFiles(d)
+  const items = filtered()
+  const list = $('list')
+  if (!d.findings.length) {
+    list.replaceChildren(h('div', { class: 'empty' },
+      h('strong', {}, 'No findings'), 'Nothing above the confidence threshold.'))
+  } else if (!items.length) {
+    list.replaceChildren(h('div', { class: 'empty' }, h('strong', {}, 'No findings match these filters'),
+      h('span', {}, `${state.data.findings.length.toLocaleString()} findings exist in this report.`),
+      h('button', { class: 'btn primary', type: 'button', onclick: clearAllFilters }, 'Clear all filters')))
+  } else {
+    list.replaceChildren(...items.map(card))
+  }
+}
+
+let timer
+async function load() {
+  clearTimeout(timer)
+  try {
+    const res = await fetch('/api/report', { cache: 'no-store' })
+    state.data = await res.json()
+  } catch {
+    $('banner').replaceChildren(h('div', { class: 'banner error', role: 'alert' }, h('strong', {}, 'Lost connection to ai-sast serve'), ' · retrying…'))
+    timer = setTimeout(load, 3000)
+    return
+  }
+  const first = !load.done
+  load.done = true
+  if (first && location.hash) state.open.add(location.hash.slice(1))
+  render()
+  if (first && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' })
+}
+
+$('q').addEventListener('input', (e) => { state.q = e.target.value; render() })
+$('file').addEventListener('change', (e) => { state.file = e.target.value; render() })
+$('sort').addEventListener('change', (e) => { state.sort = e.target.value; render() })
+$('vuln-clear').addEventListener('click', () => { state.vuln.clear(); render() })
+
+// Scanned-files panel
+$('file-q').addEventListener('input', (e) => { state.fileQ = e.target.value; state.fileLimit = FILE_PAGE; render() })
+$('file-show').addEventListener('change', (e) => { state.fileShow = e.target.value; state.fileLimit = FILE_PAGE; render() })
+$('file-sort').addEventListener('change', (e) => { state.fileSort = e.target.value; render() })
+$('files-more').addEventListener('click', () => { state.fileLimit += FILE_PAGE; render() })
+
+const exportBtn = $('export-btn'), exportMenu = $('export-menu')
+exportBtn.addEventListener('click', (e) => {
+  e.stopPropagation(); exportMenu.hidden = !exportMenu.hidden; exportBtn.setAttribute('aria-expanded', String(!exportMenu.hidden))
+})
+document.addEventListener('click', () => { exportMenu.hidden = true; exportBtn.setAttribute('aria-expanded', 'false') })
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') exportMenu.hidden = true
+  if (e.key === '/' && document.activeElement !== $('q')) { e.preventDefault(); $('q').focus() }
+})
+
+function applyTheme(t) { if (t) document.documentElement.dataset.theme = t }
+try { applyTheme(localStorage.getItem('ai-sast-theme')) } catch {}
+$('theme').addEventListener('click', () => {
+  const dark = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === 'dark'
+    : matchMedia('(prefers-color-scheme: dark)').matches
+  const next = dark ? 'light' : 'dark'
+  applyTheme(next)
+  try { localStorage.setItem('ai-sast-theme', next) } catch {}
+})
+
+load()
+</script>
+</body>
+</html>

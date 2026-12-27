@@ -1,0 +1,4 @@
+# Electron's postinstall downloads the prebuilt binary into dist/. Denying it leaves
+# package/ without dist/ and `electron .` dies with "Electron failed to install correctly".
+allowBuilds:
+  electron: true

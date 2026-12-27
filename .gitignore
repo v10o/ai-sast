@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+ai-sast-report.*
+
+# Vendored unrelated project with its own .git; never commit it (see AGENTS.md).
+genone-dev/
+
+# OS noise
+.DS_Store

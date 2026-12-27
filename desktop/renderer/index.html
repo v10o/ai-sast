@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src data:; font-src 'self'">
+<title>ai-sast Studio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="banner" class="toast" hidden role="status">
+  <span id="banner-text"></span>
+  <button id="banner-close" class="toast-close" aria-label="Dismiss">×</button>
+</div>
+
+<div class="app">
+  <aside id="nav" class="sidebar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="square">
+          <path d="M6 15V6h9M33 6h9v9M42 33v9h-9M15 42H6v-9"/>
+          <path d="M15 17h12M15 31h8"/>
+          <path class="flag" d="M15 24h19"/>
+        </svg>
+      </span>
+      <span class="brand-text"><strong>ai-sast</strong><span>Studio</span></span>
+    </div>
+
+    <nav class="nav-groups" aria-label="Main">
+      <div class="nav-group">
+        <div class="cap nav-cap">Workspace</div>
+        <button class="nav nav-btn active" data-view="scan">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>New scan</span>
+        </button>
+        <button class="nav nav-btn" data-view="results">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg>
+          <span class="nav-text">Results</span>
+          <span id="nav-results-count" class="nav-badge" hidden>0</span>
+        </button>
+        <button class="nav nav-btn" data-view="history">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>
+          <span>History</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <div class="cap nav-cap">Configuration</div>
+        <button class="nav nav-btn" data-view="rules">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H6v18h12V9z"/><path d="M14 3v6h6"/></svg>
+          <span>Rules</span>
+        </button>
+        <button class="nav nav-btn" data-view="model">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+          <span>Model</span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="side-foot">
+      <div class="status-line"><span id="sidecar-dot" class="status-dot ok"></span><span id="sidecar-label">Scanner ready</span></div>
+      <div id="sidecar-sub" class="side-muted">stdio sidecar · local only</div>
+      <div id="app-version" class="side-version">v0.1.0</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="breadcrumb">
+        <span>Workspace</span>
+        <span class="crumb-sep" aria-hidden="true">/</span>
+        <strong id="view-title">New scan</strong>
+      </div>
+      <span class="topbar-spacer"></span>
+
+      <div class="search-wrap">
+        <input id="global-search" class="inp search-input" type="search" placeholder="Search findings, files, rules" autocomplete="off" spellcheck="false">
+        <span class="kbd" aria-hidden="true">⌘K</span>
+        <div id="search-results" class="search-results" hidden></div>
+      </div>
+
+      <div class="zoom-control" role="group" aria-label="Zoom">
+        <button id="zoom-out" class="zoom-btn" title="Zoom out (Ctrl/⌘ −)" aria-label="Zoom out">−</button>
+        <button id="zoom-label" class="zoom-label" title="Reset zoom (Ctrl/⌘ 0)">100%</button>
+        <button id="zoom-in" class="zoom-btn" title="Zoom in (Ctrl/⌘ +)" aria-label="Zoom in">+</button>
+      </div>
+
+      <div class="model-chip" title="Active model and provider">
+        <span id="model-dot" class="status-dot ok"></span>
+        <span id="model-summary" class="mono">model</span>
+        <span id="model-provider-label" class="model-provider">Ollama</span>
+      </div>
+
+      <div class="privacy-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg>
+        Local only
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- ─────────────────────────────── Scan ─────────────────────────────── -->
+      <section id="view-scan" class="view">
+        <div id="scan-head" class="view-head">
+          <div class="view-title">
+            <div class="cap">New assessment</div>
+            <h1>Scan a project</h1>
+            <p class="lede">Rules surface suspicious code, then a local model confirms each hit and reads your riskiest files for bugs rules can't express.</p>
+          </div>
+          <div class="view-actions">
+            <div id="scan-presets" class="segmented" role="group" aria-label="Scan preset">
+              <button class="seg" data-preset="quick" type="button">Quick</button>
+              <button class="seg active" data-preset="balanced" type="button">Balanced</button>
+              <button class="seg" data-preset="deep" type="button">Deep</button>
+            </div>
+            <button id="start-scan-top" class="btn pri" type="button">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg>
+              Start scan
+            </button>
+          </div>
+        </div>
+
+        <div id="scan-form" class="scan-layout">
+          <div class="scan-main">
+            <section class="card">
+              <div class="card-head">
+                <h2>Target</h2>
+                <span id="target-badge" class="badge ok">Git repository</span>
+              </div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="f-path">Project folder</label><span class="help">Or drop a folder anywhere in this window.</span></div>
+                <div class="rc">
+                  <div class="inline">
+                    <input id="f-path" class="inp mono" type="text" placeholder="Choose a folder or repository" spellcheck="false">
+                    <button id="pick-path" class="btn" type="button">Browse…</button>
+                  </div>
+                  <span id="target-help" class="help">Nothing selected yet.</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Analysis</h2>
+                <span id="analysis-badge" class="help">Triage + AI review</span>
+              </div>
+              <div class="row">
+                <div class="rl"><span class="lbl">Pipeline stages</span><span class="help">Turn both off for a rules-only scan with no model calls.</span></div>
+                <div class="rc inline">
+                  <label class="chk"><input id="f-triage" type="checkbox" checked> Model triage of rule hits</label>
+                  <label class="chk"><input id="f-review" type="checkbox" checked> AI file review</label>
+                  <label class="chk"><input id="f-redact" type="checkbox" checked> Redact secrets before model calls</label>
+                </div>
+              </div>
+              <div class="row">
+                <div class="rl"><span class="lbl">Limits</span><span class="help">Triage is capped at 40% of the token budget.</span></div>
+                <div class="rc grid-4">
+                  <label class="field"><span class="help">Review files</span><input id="f-max-review-files" class="inp" type="number" min="0" value="20"></label>
+                  <label class="field"><span class="help">Min confidence</span><input id="f-min-confidence" class="inp" type="number" min="0" max="1" step="0.1" value="0.5"></label>
+                  <label class="field"><span class="help">Workers</span><input id="f-workers" class="inp" type="number" min="1" value="1"></label>
+                  <label class="field"><span class="help">Token limit</span><input id="f-token-limit" class="inp mono" type="text" inputmode="numeric" value="1000000"></label>
+                </div>
+              </div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="f-focus">Review focus</label><span class="help">Optional. Narrows the AI review only; rules keep firing.</span></div>
+                <div class="rc">
+                  <textarea id="f-focus" class="inp textarea" rows="2" placeholder="e.g. SSRF and missing authorization checks"></textarea>
+                  <div class="inline">
+                    <input id="f-focus-file" class="inp" type="text" placeholder="…or read focus from a file" spellcheck="false">
+                    <button id="pick-focus-file" class="btn" type="button">Browse…</button>
+                  </div>
+                </div>
+              </div>
+              <div class="row">
+                <div class="rl"><span class="lbl">Include</span></div>
+                <div class="rc inline">
+                  <label class="chk"><input id="f-include-tests" type="checkbox"> Test code</label>
+                  <label class="chk"><input id="f-include-untriaged" type="checkbox"> Untriaged rule hits</label>
+                  <label class="chk"><input id="f-include-fp" type="checkbox"> False positives</label>
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head"><h2>Rules</h2></div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="f-rules-md">Plain-English rules</label><span class="help">Defaults to ai-sast-rules.md in the target.</span></div>
+                <div class="rc">
+                  <div class="inline">
+                    <input id="f-rules-md" class="inp" type="text" placeholder="ai-sast-rules.md" spellcheck="false">
+                    <button id="pick-rules-md" class="btn" type="button">Browse…</button>
+                  </div>
+                </div>
+              </div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="f-semgrep-config">Semgrep config</label><span class="help">Registry packs are downloaded; local files are not.</span></div>
+                <div class="rc inline">
+                  <input id="f-semgrep-config" class="inp mono narrow" type="text" value="p/default" spellcheck="false">
+                  <label class="chk"><input id="f-use-semgrep" type="checkbox" checked> Use Semgrep</label>
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head"><h2>Scope &amp; output</h2></div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="f-diff">Changed since</label><span class="help">Only report lines changed since a git ref.</span></div>
+                <div class="rc"><input id="f-diff" class="inp mono narrow" type="text" placeholder="origin/main" spellcheck="false"></div>
+              </div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="f-baseline">Baseline</label><span class="help">Hides findings already accepted.</span></div>
+                <div class="rc">
+                  <div class="inline">
+                    <input id="f-baseline" class="inp" type="text" placeholder=".ai-sast-baseline.json" spellcheck="false">
+                    <button id="pick-baseline" class="btn" type="button">Browse…</button>
+                  </div>
+                  <label class="chk"><input id="f-write-baseline" type="checkbox"> Write findings into the baseline after the scan</label>
+                </div>
+              </div>
+              <div class="row">
+                <div class="rl"><span class="lbl">Report copy</span><span class="help">The report always opens in Results.</span></div>
+                <div class="rc inline">
+                  <label class="field compact"><span class="help">Format</span>
+                    <select id="f-format" class="inp">
+                      <option value="">Don't save a copy</option>
+                      <option value="md">Markdown</option>
+                      <option value="json">JSON</option>
+                      <option value="sarif">SARIF</option>
+                      <option value="html">HTML</option>
+                      <option value="pdf">PDF</option>
+                    </select>
+                  </label>
+                  <label class="field grow"><span class="help">Output file</span><input id="f-output" class="inp" type="text" placeholder="Ask when empty" spellcheck="false"></label>
+                  <button id="pick-output" class="btn" type="button">Browse…</button>
+                  <label class="field compact"><span class="help">Fail gate</span>
+                    <select id="f-fail-on" class="inp">
+                      <option value="">None</option>
+                      <option value="critical">Critical</option>
+                      <option value="high">High</option>
+                      <option value="medium">Medium</option>
+                      <option value="low">Low</option>
+                      <option value="info">Info</option>
+                    </select>
+                  </label>
+                  <label class="chk align-end"><input id="f-verbose" type="checkbox"> Verbose log</label>
+                </div>
+              </div>
+            </section>
+
+            <div class="form-actions">
+              <button id="start-scan" class="btn pri" type="button">Start scan</button>
+              <span class="kbd-inline">Ctrl / ⌘ + Enter</span>
+              <span class="topbar-spacer"></span>
+              <button id="reset-preset" class="btn" type="button">Reset to preset</button>
+            </div>
+          </div>
+
+          <aside class="scan-rail" aria-label="Scan summary">
+            <section class="card">
+              <div class="card-head border"><h2>Run summary</h2></div>
+              <dl class="summary-list">
+                <dt>Target</dt><dd id="sum-target">Not selected</dd>
+                <dt>Mode</dt><dd id="sum-mode">Triage + AI review</dd>
+                <dt>Model</dt><dd id="sum-model" class="mono">model</dd>
+                <dt>Scope</dt><dd id="sum-scope">Whole project</dd>
+                <dt>Token budget</dt><dd id="sum-tokens" class="mono">1,000,000</dd>
+              </dl>
+              <div class="token-summary">
+                <div id="token-split" class="token-split"><span class="triage"></span><span class="review"></span></div>
+                <div id="token-split-labels" class="token-split-labels"><span>Triage ≤ 400,000</span><span>Review 600,000</span></div>
+              </div>
+            </section>
+
+            <section class="command-card">
+              <div class="command-head">
+                <span class="cap">Equivalent command</span>
+                <button id="copy-command" class="btn small ghost" type="button">Copy</button>
+              </div>
+              <pre id="equiv-command" class="command-pre"></pre>
+            </section>
+
+            <section class="card">
+              <div class="card-head border">
+                <h2>Recent scans</h2>
+                <button id="recent-all" class="linkish" type="button">View all</button>
+              </div>
+              <div id="recent-list" class="recent-list"><p class="help pad">No scans yet.</p></div>
+            </section>
+
+            <section class="callout">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>
+              <div>
+                <strong>Code stays on this machine</strong>
+                <p class="help">Secrets are redacted before any model request. Remote servers stay blocked unless you allow one in Model settings.</p>
+              </div>
+            </section>
+          </aside>
+        </div>
+
+        <div id="scan-progress" class="progress-view" hidden>
+          <div class="view-head">
+            <div class="view-title">
+              <div id="progress-status" class="cap running"><span class="status-dot accent"></span>Running · AI review</div>
+              <h1>Scanning <span id="progress-title" class="mono h1-mono">project</span></h1>
+              <p id="progress-sub" class="lede">Started just now</p>
+            </div>
+            <div class="view-actions">
+              <button id="run-background" class="btn" type="button">Run in background</button>
+              <button id="cancel-scan-top" class="btn danger" type="button">Cancel scan <span class="kbd-inline">Esc</span></button>
+            </div>
+          </div>
+
+          <section class="card">
+            <ol id="stage-grid" class="stage-grid" aria-label="Pipeline stages">
+              <li id="stage-discover" class="stage pending"><span class="stage-cap cap">01 · Pending</span><strong>Discover</strong><span class="stage-help help">—</span></li>
+              <li id="stage-rules" class="stage pending"><span class="stage-cap cap">02 · Pending</span><strong>Rules</strong><span class="stage-help help">—</span></li>
+              <li id="stage-triage" class="stage pending"><span class="stage-cap cap">03 · Pending</span><strong>Triage</strong><span class="stage-help help">—</span></li>
+              <li id="stage-review" class="stage pending"><span class="stage-cap cap">04 · Pending</span><strong>AI review</strong><span class="stage-help help">—</span></li>
+              <li id="stage-report" class="stage pending"><span class="stage-cap cap">05 · Pending</span><strong>Report</strong><span class="stage-help help">—</span></li>
+            </ol>
+          </section>
+
+          <div class="stat-grid">
+            <div class="card stat-card"><span class="cap">Elapsed</span><span id="stat-elapsed" class="stat-value mono">00:00</span></div>
+            <div class="card stat-card"><span class="cap">Pipeline</span><span id="stat-pipeline" class="stat-value mono">0%</span><div class="bar"><div id="pipeline-bar"></div></div></div>
+            <div class="card stat-card"><span class="cap">Tokens used</span><span id="stat-tokens" class="stat-value mono">0</span><div id="token-split-progress" class="token-split"><span class="triage"></span><span class="review"></span></div><span id="token-help" class="help">of 1,000,000</span></div>
+            <div class="card stat-card"><span class="cap">Findings so far</span><span id="stat-findings" class="stat-value mono">0</span><span id="progress-sev" class="findings-chips"></span></div>
+          </div>
+
+          <div class="progress-layout">
+            <section class="activity-card">
+              <div class="activity-head">
+                <span class="cap">Activity log</span>
+                <span class="inline">
+                  <button id="log-follow" class="btn small ghost" type="button" aria-pressed="true">Follow</button>
+                  <button id="log-copy" class="btn small ghost" type="button">Copy</button>
+                </span>
+              </div>
+              <div id="scan-log" class="activity-log" aria-live="polite"></div>
+            </section>
+
+            <aside class="card queue-card">
+              <div class="card-head border"><h2>Review queue</h2><span id="queue-count" class="help">0 / 0</span></div>
+              <ul id="review-queue" class="queue-list"><li class="help pad">Waiting for the review stage.</li></ul>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- ────────────────────────────── Results ───────────────────────────── -->
+      <section id="view-results" class="view" hidden>
+        <div id="results-empty" class="empty-state">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg>
+          <strong>No report yet</strong>
+          <p>Run a scan and its findings will open here.</p>
+          <button id="empty-new-scan" class="btn pri" type="button">Start a scan</button>
+        </div>
+
+        <div id="results-layout">
+          <div class="view-head">
+            <div class="view-title">
+              <div id="results-eyebrow" class="cap">Assessment</div>
+              <h1>Results <span id="results-target" class="mono h1-mono">project</span></h1>
+              <p id="results-sub" class="lede">—</p>
+            </div>
+            <div class="view-actions">
+              <button id="res-again" class="btn" type="button">Re-scan</button>
+              <button id="res-baseline" class="btn" type="button">Write baseline…</button>
+              <button id="res-browser" class="btn" type="button">Open in browser</button>
+              <div class="export-group">
+                <select id="res-export" class="inp export-select" aria-label="Export format">
+                  <option value="md">Markdown</option>
+                  <option value="json">JSON</option>
+                  <option value="sarif">SARIF</option>
+                  <option value="html">HTML</option>
+                  <option value="pdf">PDF</option>
+                </select>
+                <button id="res-export-btn" class="btn" type="button">Export</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stat-strip">
+            <div class="stat-cell"><span class="cap">Findings</span><span id="res-total" class="stat-value mono">0</span></div>
+            <div class="stat-cell"><span class="cap">Critical + high</span><span id="res-critical-high" class="stat-value mono danger-text">0</span></div>
+            <div class="stat-cell"><span class="cap">From AI review</span><span id="res-ai" class="stat-value mono">0</span></div>
+            <div class="stat-cell"><span class="cap">Files affected</span><span id="res-files" class="stat-value mono">0</span></div>
+            <div class="stat-cell"><span class="cap">Severity mix</span><div id="res-sevmix" class="sev-mix"></div><span id="res-sevlegend" class="help">—</span></div>
+          </div>
+
+          <div class="results-layout">
+            <section class="card findings-card">
+              <div class="filter-bar">
+                <label class="search-wrap grow">
+                  <span class="sr-only">Filter findings</span>
+                  <input id="results-filter" class="inp" type="search" placeholder="Filter by text, file or CWE  ( / )">
+                </label>
+                <div id="sev-chips" class="sev-chips" role="group" aria-label="Severity"></div>
+                <select id="res-source" class="inp source-select" aria-label="Source">
+                  <option value="all">All sources</option>
+                  <option value="rules">Rule hits</option>
+                  <option value="ai">AI review</option>
+                </select>
+              </div>
+              <div class="table-wrap">
+                <table class="findings-table">
+                  <thead>
+                    <tr>
+                      <th class="cap">Severity</th>
+                      <th class="cap">Finding</th>
+                      <th class="cap">CWE</th>
+                      <th class="cap">Confidence</th>
+                      <th class="cap">Source</th>
+                    </tr>
+                  </thead>
+                  <tbody id="findings-list"></tbody>
+                </table>
+              </div>
+              <div class="findings-foot">
+                <span id="findings-foot">Showing 0 findings</span>
+                <span id="findings-sort-label">Sorted by severity</span>
+              </div>
+            </section>
+
+            <div id="results-splitter" class="splitter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize finding detail"></div>
+
+            <section class="card detail-card" aria-label="Finding detail">
+              <div id="finding-detail">
+                <div class="detail-head">
+                  <div class="inline">
+                    <span id="d-sev" class="sev-badge info">info</span>
+                    <span id="d-cwe" class="mono help">—</span>
+                    <span id="d-source" class="help">—</span>
+                  </div>
+                  <h2 id="d-title" class="detail-title">Select a finding</h2>
+                  <button id="d-loc" class="loc-link mono" type="button">—</button>
+                  <div class="inline detail-actions">
+                    <button id="open-editor" class="btn pri small" type="button">Open in editor</button>
+                    <button id="add-baseline" class="btn small" type="button">Add to baseline</button>
+                    <button id="mark-fp" class="btn small" type="button">Mark false positive</button>
+                  </div>
+                </div>
+                <div class="detail-body">
+                  <div class="remediation">
+                    <div class="detail-section-head">
+                      <span class="cap">Remediation · how to fix it</span>
+                      <span class="inline">
+                        <button id="verify-fix" class="btn small pri" type="button" title="Re-run the scan with these settings and check whether this finding is still reported.">Re-scan &amp; verify</button>
+                        <button id="copy-fix" class="btn small" type="button">Copy remediation</button>
+                        <button id="fix-open-editor" class="btn small" type="button">Open in editor</button>
+                      </span>
+                    </div>
+                    <p id="d-fix">—</p>
+                    <p class="help">Model-generated guidance; verify before applying.</p>
+                  </div>
+                  <div class="detail-section"><span class="cap">Explanation</span><p id="d-exp">—</p></div>
+                  <div class="detail-section"><span class="cap">Data flow</span><div id="d-flow" class="dataflow">—</div></div>
+                  <div class="detail-section"><span class="cap">Code · secrets redacted</span><div id="d-code" class="code-block"></div></div>
+                  <p class="help">The model can be wrong in both directions. Treat findings as leads to verify, not proof.</p>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─────────────────────────────── Rules ────────────────────────────── -->
+      <section id="view-rules" class="view" hidden>
+        <div class="view-head">
+          <div class="view-title">
+            <div class="cap">Configuration</div>
+            <h1>Plain-English rules</h1>
+            <p class="lede">Describe a weakness in Markdown. Each rule is translated into Semgrep, tested against its own example, and enforced in every scan.</p>
+          </div>
+          <div class="view-actions">
+            <button id="rules-init" class="btn" type="button">Init</button>
+            <button id="rules-load" class="btn" type="button">Load</button>
+            <button id="rules-save" class="btn" type="button">Save</button>
+            <button id="rules-compile" class="btn pri" type="button">Compile rules</button>
+          </div>
+        </div>
+
+        <div class="rules-file-row">
+          <label class="lbl" for="rules-file">Rules file</label>
+          <input id="rules-file" class="inp mono" type="text" placeholder="ai-sast-rules.md" spellcheck="false">
+          <button id="rules-choose" class="btn" type="button">Browse…</button>
+          <label class="chk"><input id="rules-force" type="checkbox"> Force re-translate all</label>
+        </div>
+
+        <div class="rules-layout">
+          <aside class="card rules-list-card">
+            <div class="card-head border"><h2>Rules</h2><span id="rules-count" class="help">0 rules</span></div>
+            <ul id="rules-list" class="rules-list"></ul>
+            <div class="rules-how">
+              <span class="cap">How compile works</span>
+              <ol>
+                <li>The model writes a Semgrep rule for each heading.</li>
+                <li>It writes code that breaks the rule; the rule must catch it.</li>
+                <li>Failures retry up to 3 times, then are skipped with a warning.</li>
+              </ol>
+            </div>
+          </aside>
+
+          <section class="rules-editor">
+            <div class="card editor-card">
+              <div class="editor-head">
+                <span id="rules-editor-name" class="mono">ai-sast-rules.md</span>
+                <span class="help">Markdown · one <code>##</code> heading per rule · Severity and Languages optional</span>
+              </div>
+              <div class="editor-body">
+                <div id="rules-gutter" class="editor-gutter" aria-hidden="true">1</div>
+                <textarea id="rules-text" class="rules-textarea" spellcheck="false" placeholder="## Don't keep auth tokens in browser storage&#10;Flag code that saves an access token, JWT or session id with localStorage.setItem.&#10;Severity: high&#10;Languages: typescript"></textarea>
+              </div>
+            </div>
+
+            <div class="command-card yaml-card">
+              <div class="command-head">
+                <span class="cap">Generated · <span id="rules-yaml-name" class="mono">ai-sast-rules.generated.yml</span></span>
+                <button id="rules-open-file" class="btn small ghost" type="button">Open file</button>
+              </div>
+              <pre id="rules-generated" class="command-pre">Not compiled yet.</pre>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ─────────────────────────────── Model ────────────────────────────── -->
+      <section id="view-model" class="view" hidden>
+        <div class="view-head">
+          <div class="view-title">
+            <div class="cap">Configuration</div>
+            <h1>Model server</h1>
+            <p class="lede">Point ai-sast at Ollama or any OpenAI-compatible server running on this machine.</p>
+          </div>
+          <div class="view-actions">
+            <button id="model-discard" class="btn" type="button">Discard changes</button>
+            <button id="model-save" class="btn pri" type="button">Save settings</button>
+          </div>
+        </div>
+
+        <div id="model-connection" class="status-banner idle" role="status">
+          <svg id="model-connection-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          <strong id="model-connection-title">Not checked yet</strong>
+          <span id="model-connection-text" class="mono">—</span>
+          <span class="topbar-spacer"></span>
+          <span id="model-checked-at" class="help"></span>
+        </div>
+
+        <div class="settings-grid">
+          <div class="model-main">
+            <section class="card">
+              <div class="card-head"><h2>Connection</h2></div>
+              <div class="row">
+                <div class="rl"><span class="lbl">Provider</span><span class="help">LM Studio, llama.cpp and vLLM use OpenAI-compatible.</span></div>
+                <div class="rc">
+                  <input id="m-provider" type="hidden" value="ollama">
+                  <div class="segmented provider-seg" role="group" aria-label="Provider">
+                    <button class="seg provider-btn active" data-provider="ollama" type="button">Ollama</button>
+                    <button class="seg provider-btn" data-provider="openai" type="button">OpenAI-compatible</button>
+                  </div>
+                </div>
+              </div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="m-model">Model</label><span class="help">Pulled models show a size; :cloud models send code to Ollama's servers.</span></div>
+                <div class="rc">
+                  <input id="m-model" class="inp mono" type="text" list="model-options" placeholder="qwen2.5-coder:7b" spellcheck="false">
+                  <datalist id="model-options">
+                    <option value="qwen2.5-coder:7b">qwen2.5-coder:7b · ~5 GB</option>
+                    <option value="deepseek-v4.1-flash:cloud">deepseek-v4.1-flash:cloud · remote</option>
+                  </datalist>
+                </div>
+              </div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="m-base-url">Base URL</label></div>
+                <div class="rc">
+                  <div class="inline">
+                    <input id="m-base-url" class="inp mono" type="text" placeholder="http://localhost:11434" spellcheck="false">
+                    <button id="model-check" class="btn" type="button">Check connection</button>
+                  </div>
+                </div>
+              </div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="m-api-key">API key</label><span class="help">Only for servers that need one. Stored locally.</span></div>
+                <div class="rc"><input id="m-api-key" class="inp" type="password" placeholder="Not set"></div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head"><h2>Runtime</h2></div>
+              <div class="row">
+                <div class="rl"><label class="lbl" for="m-num-ctx">Context window</label><span class="help">Tokens per request.</span></div>
+                <div class="rc"><input id="m-num-ctx" class="inp mono narrow" type="number" min="512" value="16384"></div>
+              </div>
+              <div class="row">
+                <div class="rl"><span class="lbl">Reasoning</span><span class="help">Better accuracy on Qwen 3, Gemma 4, DeepSeek; scans run several times slower.</span></div>
+                <div class="rc"><label class="chk"><input id="m-think" type="checkbox"> Let thinking models reason first</label></div>
+              </div>
+              <div class="row danger-row">
+                <div class="rl"><span class="lbl danger-text">Remote servers</span><span class="help">Off by default. Turning this on lets code leave this machine.</span></div>
+                <div class="rc"><label class="chk"><input id="m-allow-remote" type="checkbox"> Allow a non-localhost server</label></div>
+              </div>
+            </section>
+          </div>
+
+          <aside class="card model-side">
+            <div class="card-head border"><h2>Choosing a model</h2></div>
+            <table class="model-ref">
+              <thead><tr><th class="cap">Model</th><th class="cap">Size</th></tr></thead>
+              <tbody>
+                <tr><td><div class="mono">qwen2.5-coder:7b</div><div class="help">Default. Fits an 8 GB GPU.</div></td><td class="mono">~5 GB</td></tr>
+                <tr><td><div>Code models 14B–32B</div><div class="help">Noticeably better at logic bugs.</div></td><td class="mono">9–20 GB</td></tr>
+                <tr><td><div>Small models 2B–4B</div><div class="help">Fast, but miss more.</div></td><td class="mono">2–7 GB</td></tr>
+              </tbody>
+            </table>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ────────────────────────────── History ───────────────────────────── -->
+      <section id="view-history" class="view" hidden>
+        <div class="view-head">
+          <div class="view-title">
+            <div class="cap">Workspace</div>
+            <h1>Scan history</h1>
+            <p class="lede">Reports are kept locally. Open one to review findings, or select two to compare runs.</p>
+          </div>
+          <div class="view-actions">
+            <button id="history-compare" class="btn" type="button" disabled>Compare selected</button>
+            <button id="history-clear" class="btn danger" type="button">Clear history</button>
+          </div>
+        </div>
+
+        <section class="card">
+          <div class="history-toolbar">
+            <label class="search-wrap grow">
+              <span class="sr-only">Filter history</span>
+              <input id="history-search" class="inp" type="search" placeholder="Filter by path or model">
+            </label>
+            <select id="history-period" class="inp period-select" aria-label="Period">
+              <option value="all">All time</option>
+              <option value="7">Last 7 days</option>
+              <option value="30">Last 30 days</option>
+            </select>
+            <span class="topbar-spacer"></span>
+            <span id="history-count" class="help">0 scans</span>
+          </div>
+          <div class="table-wrap">
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th class="check-col"><input id="history-select-all" type="checkbox" aria-label="Select all"></th>
+                  <th class="cap">Finished</th>
+                  <th class="cap">Target</th>
+                  <th class="cap">Model</th>
+                  <th class="cap num">Files</th>
+                  <th class="cap">Findings</th>
+                  <th class="cap num">Duration</th>
+                  <th class="cap num">Tokens</th>
+                  <th class="action-col"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="history-list"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="import-bar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M9 9h6v6H9z"/></svg>
+          <span>Have a saved JSON report from the CLI? Import it to view it here alongside your Studio scans.</span>
+          <button id="history-import" class="btn" type="button">Import report…</button>
+        </section>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="compare-modal" class="modal-overlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="compare-title">
+    <div class="modal-head">
+      <h2 id="compare-title">Compare scans</h2>
+      <button id="compare-close" class="btn small ghost" type="button" aria-label="Close">×</button>
+    </div>
+    <div id="compare-body" class="modal-body"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

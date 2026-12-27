@@ -1,0 +1,22 @@
+rules:
+  - id: token-in-localstorage
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: Auth token stored in localStorage is readable by any XSS
+    metadata: { cwe: "CWE-922: Insecure Storage of Sensitive Information" }
+    pattern-either:
+      - pattern: localStorage.setItem($K, $TOKEN)
+      - pattern: sessionStorage.setItem($K, $TOKEN)
+
+  - id: open-redirect
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Navigation to a URL taken from the query string
+    metadata: { cwe: "CWE-601: Open Redirect" }
+    patterns:
+      - pattern-either:
+          - pattern: window.location.href = $URL
+          - pattern: window.location.assign($URL)
+      - pattern-inside: |
+          $X = new URLSearchParams(...)
+          
