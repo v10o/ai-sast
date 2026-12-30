@@ -217,11 +217,36 @@ because your code is sent to that server:
 | `diff` | Report only on lines changed since a git ref |
 | `semgrep-config`, `no-semgrep` | Which Semgrep rules to use |
 | `extra-args` | Any other `ai-sast scan` options |
+| `exclude` | Files and folders to leave out, one pattern per line |
 | `upload` | `true` to upload the reports as an artifact (default), `false` to only leave them in the workspace |
 | `artifact-name` | Name of the uploaded artifact (default `ai-sast-report`) |
 | `image` | Scanner image (default `ghcr.io/v10o/ai-sast:latest`; pin a release for a fixed version) |
 
 To run the container yourself instead, see [Docker image (for CI/CD)](#docker-image-for-cicd).
+
+#### Leaving files and folders out of a scan
+
+The scanner's own skip list and `.gitignore` cannot do this for files that git tracks, because git
+lists every tracked file even when an ignore rule matches it. Use `exclude` in the action, or
+`--exclude` on the command line, once per pattern:
+
+```yaml
+  - id: scan
+    uses: v10o/ai-sast/.github/actions/scan@v1
+    with:
+      ollama-api-key: ${{ secrets.OLLAMA_API_KEY }}
+      exclude: |
+        docs/examples/
+        fixtures
+        *.spec.ts
+```
+
+- **A name without a slash** matches a folder or file of that name at any depth: `fixtures`, `*.spec.ts`.
+- **Any other pattern** is matched from the root of the scanned folder. A folder pattern such as
+  `docs/examples/` matches the folder and everything below it. In a glob, `*` stays within one folder
+  and `**` spans any number of them: `docs/*.py`, `docs/**/*.py`.
+
+Excluded paths are removed before any stage runs, so no rule engine and no model request sees them.
 
 ---
 
@@ -601,6 +626,7 @@ Scans PATH (default: the current folder).
 | `-o FILE` | Save the report to FILE instead of printing it |
 | `--fail-on SEVERITY` | Exit `1` if a finding is at or above SEVERITY |
 | `--diff REF` | Only report on lines changed since git REF |
+| `--exclude PATTERN` | Leave files or folders out of the scan; give it once per pattern |
 | `--baseline FILE` | Hide findings recorded in FILE |
 | `--write-baseline` | Record current findings into `--baseline FILE` |
 | `--rules-only` | Don't use the AI model |

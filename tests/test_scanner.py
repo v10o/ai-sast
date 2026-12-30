@@ -10,7 +10,7 @@ import pytest
 from ai_sast.analyze import chunks
 from ai_sast.cli import main
 from ai_sast.config import Config
-from ai_sast.discovery import SourceFile, discover
+from ai_sast.discovery import SourceFile, discover, is_excluded
 from ai_sast.llm import _extract_json
 from ai_sast.models import ReviewIssue, ReviewResult, TriageResult
 from ai_sast.redact import redact
@@ -172,6 +172,46 @@ def test_diff_mode_limits_to_changed_lines(tmp_path):
     run("commit", "-qam", "change")
     ws = discover(tmp_path, "HEAD~1")
     assert [c.rule_id for c in collect(ws, False, "")] == ["py-eval"]
+
+
+def test_exclude_patterns_match_folders_names_and_globs():
+    inside = lambda rel, *patterns: is_excluded(rel, list(patterns))  # noqa: E731
+    # A folder and everything below it.
+    assert inside("docs/examples/a.py", "docs/examples/") and inside("docs/examples", "docs/examples/")
+    assert not inside("docs/examples_old/a.py", "docs/examples/")
+    # A name, or a glob for a name, at any depth.
+    assert inside("tests/fixtures/a.py", "fixtures") and inside("fixtures", "fixtures")
+    assert inside("src/x.gen.py", "*.gen.py") and inside("a/b/x.gen.py", "*.gen.py")
+    assert not inside("tests/fixture_data/a.py", "fixtures")
+    # In a pattern with a slash, `*` stays within one folder and `**/` spans any number of them.
+    assert inside("docs/x.py", "docs/*.py") and not inside("docs/deep/x.py", "docs/*.py")
+    assert inside("docs/x.py", "docs/**/*.py") and inside("docs/deep/x.py", "docs/**/*.py")
+    assert not inside("docs/x.ts", "docs/**/*.py") and not inside("src/x.py", "docs/**/*.py")
+    assert not is_excluded("src/app.py", ["", "   ", "/"])
+
+
+def test_cli_exclude_leaves_paths_out_of_the_scan(tmp_path):
+    """Excluded paths are gone from the scan even when git tracks them, which ignore rules cannot do."""
+    run = lambda *a: subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True)  # noqa: E731
+    for path in ("app.py", "docs/examples/demo.py", "pkg/fixtures/f_x.py", "src/x_autogen.py"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("import os\nos.system('ls ' + input())\n")
+    run("init", "-q", "-b", "main")
+    run("config", "user.email", "t@t")
+    run("config", "user.name", "t")
+    run("add", ".")
+    run("commit", "-qm", "base")
+    out = tmp_path / "r.json"
+
+    def files_with_findings(*exclude: str) -> set[str]:
+        # --include-tests keeps the scanner's own hiding of test code out of this test.
+        args = [arg for pattern in exclude for arg in ("--exclude", pattern)]
+        assert main(["scan", str(tmp_path), "--rules-only", "--no-semgrep", "--include-tests", "--format", "json",
+                     "-o", str(out), *args]) == 0
+        return {f["file"] for f in json.loads(out.read_text())["findings"]}
+
+    assert files_with_findings() == {"app.py", "docs/examples/demo.py", "pkg/fixtures/f_x.py", "src/x_autogen.py"}
+    assert files_with_findings("docs/examples/", "fixtures", "*_autogen.py") == {"app.py"}
 
 
 def test_cli_rules_only_sarif_and_baseline(tmp_path, capsys):

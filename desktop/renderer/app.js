@@ -449,7 +449,7 @@ const PERSIST_IDS = [
   'f-path', 'f-triage', 'f-review', 'f-redact', 'f-max-review-files', 'f-min-confidence',
   'f-workers', 'f-token-limit', 'f-focus', 'f-focus-file', 'f-include-tests',
   'f-include-untriaged', 'f-include-fp', 'f-rules-md', 'f-semgrep-config',
-  'f-use-semgrep', 'f-diff', 'f-baseline', 'f-write-baseline', 'f-format',
+  'f-use-semgrep', 'f-diff', 'f-exclude', 'f-baseline', 'f-write-baseline', 'f-format',
   'f-output', 'f-fail-on', 'f-verbose', 'rules-file',
 ]
 const ANALYSIS_IDS = ['f-triage', 'f-review', 'f-max-review-files', 'f-min-confidence', 'f-workers', 'f-token-limit']
@@ -609,6 +609,11 @@ function updateSummary() {
   command.dataset.copy = buildCommand(false)
 }
 
+/** The --exclude patterns typed in the form, separated by spaces. */
+function excludePatterns() {
+  return $('f-exclude').value.trim().split(/\s+/).filter(Boolean)
+}
+
 function shellQuote(value) {
   const s = String(value || '')
   return /\s/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s
@@ -644,6 +649,7 @@ function buildCommand(short = false) {
   if ($('f-include-fp').checked) args.push('--include-false-positives')
   if ($('f-verbose').checked) args.push('-v')
   if ($('f-diff').value.trim()) args.push(`--diff ${shellQuote($('f-diff').value.trim())}`)
+  excludePatterns().forEach(pattern => args.push(`--exclude ${shellQuote(pattern)}`))
   if ($('f-baseline').value.trim()) args.push(`--baseline ${shellQuote($('f-baseline').value.trim())}`)
   if ($('f-write-baseline').checked) args.push('--write-baseline')
   if ($('f-rules-md').value.trim()) args.push(`--rules ${shellQuote($('f-rules-md').value.trim())}`)
@@ -732,6 +738,7 @@ function scanOptions() {
     focus_file: $('f-focus-file').value.trim() || null,
     include_tests: $('f-include-tests').checked,
     include_untriaged: rulesOnly || $('f-include-untriaged').checked,
+    exclude: excludePatterns(),
   }
 }
 
@@ -1495,6 +1502,7 @@ function prefillScan() {
   if (opts.focus_file) $('f-focus-file').value = opts.focus_file
   $('f-include-tests').checked = !!opts.include_tests
   $('f-include-untriaged').checked = !!opts.include_untriaged
+  $('f-exclude').value = (opts.exclude || []).join(' ')
   saveFormState()
   updateSummary()
 }

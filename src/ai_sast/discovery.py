@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass, field
+from fnmatch import fnmatch
 from pathlib import Path
 
 LANGUAGES = {
@@ -38,6 +39,48 @@ SKIP_DIRS = {
 }
 SKIP_FILE = re.compile(r"(\.min\.(js|css)$|\.bundle\.js$|\.gen\.\w+$|_pb2\.py$|\.d\.ts$)")
 MAX_BYTES = 200_000
+
+
+def _glob(pattern: str) -> re.Pattern:
+    """A shell glob for a path: `*` and `?` stay within one folder, `**/` spans any number of them."""
+    parts, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            parts.append("(?:[^/]+/)*")
+            i += 3
+        elif pattern[i] == "*":
+            parts.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            parts.append("[^/]")
+            i += 1
+        else:
+            parts.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(parts))
+
+
+def is_excluded(rel: str, patterns: list[str]) -> bool:
+    """Whether a file (by its path from the scan root) matches one of the --exclude patterns.
+
+    A pattern without a slash, such as `fixtures` or `*.spec.ts`, matches a folder or file of that
+    name at any depth. Any other pattern is a glob for the path from the root: `docs/examples/`
+    matches that folder and everything below it, and `docs/**/*.py` matches Python files below
+    `docs`.
+    """
+    for raw in patterns:
+        pattern = raw.strip().strip("/")
+        if not pattern:
+            continue
+        if "/" not in pattern:
+            if any(fnmatch(part, pattern) for part in rel.split("/")):
+                return True
+        else:
+            rx = _glob(pattern)
+            folders = [rel] + [rel[:i] for i, ch in enumerate(rel) if ch == "/"]
+            if any(rx.fullmatch(folder) for folder in folders):
+                return True
+    return False
 
 
 @dataclass

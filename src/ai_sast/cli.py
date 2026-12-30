@@ -98,6 +98,9 @@ def _scan_args(s: argparse.ArgumentParser) -> None:
     scope.add_argument("--baseline", type=Path, metavar="FILE", help="suppress findings whose fingerprints are in FILE")
     scope.add_argument("--write-baseline", action="store_true",
                        help="add all current findings to --baseline FILE and exit 0")
+    scope.add_argument("--exclude", action="append", metavar="PATTERN", default=[],
+                       help="leave files or folders out of the scan; give it once per pattern "
+                            "(e.g. docs/examples/, fixtures, *.spec.ts)")
 
     ai = s.add_argument_group("analysis")
     ai.add_argument("--rules-only", action="store_true", help="no model at all: report raw rule hits")
@@ -318,7 +321,8 @@ def main(argv: list[str] | None = None) -> int:
                            # findings are the result, not noise: keep them, or the flag and the
                            # documented `--rules-only --fail-on high` CI gate would report nothing.
                            include_untriaged=bool(getattr(args, "rules_only", False)
-                                                  or getattr(args, "include_untriaged", False)))
+                                                  or getattr(args, "include_untriaged", False)),
+                           exclude=list(getattr(args, "exclude", None) or []))
         result = scan(args.path, cfg, opts)
     except KeyboardInterrupt:
         print("\nai-sast: interrupted; nothing was written", file=sys.stderr)

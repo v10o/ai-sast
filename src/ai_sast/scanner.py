@@ -4,12 +4,12 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ai_sast import analyze, custom_rules, rules
 from ai_sast.config import Config
-from ai_sast.discovery import LANGUAGES, discover
+from ai_sast.discovery import LANGUAGES, discover, is_excluded
 from ai_sast.llm import JSONModel, LocalLLM, MeteredLLM
 from ai_sast.models import Finding
 from ai_sast.report import finalize, load_baseline
@@ -27,6 +27,7 @@ class ScanOptions:
     focus: str = ""
     include_tests: bool = False
     include_untriaged: bool = False
+    exclude: list[str] = field(default_factory=list)  # patterns for paths to leave out
     # Live progress for frontends (the desktop app's sidecar): stage events as the scan runs.
     on_event: Callable[[dict], None] | None = None
 
@@ -62,6 +63,9 @@ def scan(root: Path, cfg: Config, opts: ScanOptions | None = None, diff_base: st
     meter = TokenMeter(limit=opts.token_limit) if cfg.uses_llm else None
     t0 = time.monotonic()
     ws = discover(root, diff_base)
+    # Excluded paths are removed before any stage runs, so no rule engine, review or count sees them.
+    if opts.exclude:
+        ws.files = {path: src for path, src in ws.files.items() if not is_excluded(path, opts.exclude)}
     _status(f"{len(ws.files)} source files in scope")
     _emit(opts, event="status", message=f"{len(ws.files)} source files in scope")
     if not ws.files:
