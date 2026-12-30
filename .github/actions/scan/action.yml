@@ -85,7 +85,8 @@ runs:
           echo "::error::Set \`ollama-api-key\` to scan with a model in Ollama's cloud, \`model\` to scan with a model server you run, or \`rules-only: true\` to scan without a model."
           exit 1
         fi
-    - name: Log in to GitHub Packages and pull the scanner image
+    - id: pull
+      name: Log in to GitHub Packages and pull the scanner image
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
@@ -95,7 +96,8 @@ runs:
         echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
         docker pull "$IMAGE"
     - name: Explain how to grant access to the image
-      if: failure()
+      # Only when the image could not be downloaded, not after any other failed step.
+      if: failure() && steps.pull.outcome == 'failure'
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}

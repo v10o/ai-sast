@@ -73,12 +73,13 @@ jobs:
           rules-only: true
           no-semgrep: true
           image: ghcr.io/${{ github.repository }}@${{ needs.publish.outputs.digest }}
-      - name: The scan must fail on high findings and write a report
-        env:
-          EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
-        run: |
-          test "$EXIT_CODE" = "1"
-          python3 -c "import json; assert json.load(open('ai-sast-report.sarif'))['runs'][0]['results']"
+      # The step's outcome is checked rather than the exit code the action reports: that code did
+      # not reach this job when the step failed.
+      - name: The scan must fail on high findings
+        if: steps.scan.outcome != 'failure'
+        run: echo "::error::The scan did not fail on the sample's high findings"; exit 1
+      - name: The scan must write a report with findings
+        run: python3 -c "import json; assert json.load(open('ai-sast-report.sarif'))['runs'][0]['results']"
       - id: no-model
         name: Scan without a model, which the action must refuse
         uses: ./.github/actions/scan
