@@ -71,8 +71,9 @@ jobs:
           rules-only: true
           no-semgrep: true
           image: ghcr.io/${{ github.repository }}@${{ needs.publish.outputs.digest }}
-      # Findings never fail the scan step; the action reports their number.
-      - name: The scan must report the sample's high findings and write a report
+      # Findings never fail the scan step; the action reports their number and writes a SARIF, a
+      # JSON and an HTML report.
+      - name: The scan must report the sample's high findings and write the reports
         env:
           HIGH: ${{ steps.scan.outputs.high }}
           CALLS: ${{ steps.scan.outputs.model-calls }}
@@ -81,6 +82,8 @@ jobs:
           # A scan without a model must not report any answered request.
           test "$CALLS" = "0"
           python3 -c "import json; assert json.load(open('ai-sast-report.sarif'))['runs'][0]['results']"
+          python3 -c "import json; assert json.load(open('ai-sast-report.json'))['findings']"
+          grep -q "<html" ai-sast-report.html
       - id: no-model
         name: Scan without a model, which the action must refuse
         uses: ./.github/actions/scan

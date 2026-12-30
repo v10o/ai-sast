@@ -11,7 +11,9 @@ inputs:
     description: Folder to scan, relative to the repository root.
     default: "."
   output:
-    description: Where to write the report, relative to `root`.
+    description: >-
+      Where to write the report, relative to `root`. A JSON report and an HTML report are always
+      written next to it, with the extensions `.json` and `.html`.
     default: ai-sast-report.sarif
   format:
     description: Report format. `md`, `json`, `sarif` (the default) or `html`.
@@ -60,26 +62,45 @@ inputs:
   extra-args:
     description: Any other `ai-sast scan` options, for example `--no-review --workers 4`.
     default: ""
+  artifact-name:
+    description: Name of the artifact the reports are uploaded to (default `ai-sast-report`).
+    default: ai-sast-report
+  upload:
+    description: >-
+      Upload the reports as a workflow artifact. `true` (the default) or `false`.
+    default: "true"
   image:
     description: Scanner image. Pin it to a release, such as `ghcr.io/v10o/ai-sast:1.2.3`, for a fixed version.
     default: ghcr.io/v10o/ai-sast:latest
 outputs:
   total:
     description: Number of findings in the report.
+    value: ${{ steps.count.outputs.total }}
   critical:
     description: Number of critical findings.
+    value: ${{ steps.count.outputs.critical }}
   high:
     description: Number of high findings.
+    value: ${{ steps.count.outputs.high }}
   medium:
     description: Number of medium findings.
+    value: ${{ steps.count.outputs.medium }}
   low:
     description: Number of low findings.
+    value: ${{ steps.count.outputs.low }}
   info:
     description: Number of info findings.
+    value: ${{ steps.count.outputs.info }}
   model-calls:
     description: >-
       Number of requests the model answered. Zero means the model was never reached, for example
       because a key was refused, and a scan with no findings then means nothing was checked.
+    value: ${{ steps.count.outputs.model-calls }}
+  report-files:
+    description: >-
+      The report files, one per line: the report in the requested format, a JSON report and an
+      HTML report.
+    value: ${{ steps.count.outputs.report-files }}
 runs:
   using: composite
   steps:
@@ -172,10 +193,13 @@ runs:
         # Findings are a result for the workflow to act on, not a failure of this step, so the scan
         # runs without a threshold. Any exit code other than 0 means the scan could not run; 1 is
         # accepted as well, in case the workflow passed a threshold in `extra-args`.
+        # The scanner does not create the folder of the report path.
+        mkdir -p "$GITHUB_WORKSPACE/$ROOT/$(dirname "$OUTPUT")"
         status=0
         docker run --rm "${key_env[@]}" -v "$GITHUB_WORKSPACE/$ROOT:/src" "$IMAGE" "${args[@]}" || status=$?
         if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then exit "$status"; fi
-    - name: Count the findings and write the report in the chosen format
+    - id: count
+      name: Count the findings and write the reports
       shell: bash
       env:
         ROOT: ${{ inputs.root }}
@@ -193,13 +217,34 @@ runs:
         from ai_sast.models import Finding
         from ai_sast.report import to_html, to_markdown, to_sarif
 
-        fmt, target = sys.argv[1], pathlib.Path(sys.argv[2])
+        mode, fmt, target = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
         source = target.with_name(target.name + ".json")
+        order = ("critical", "high", "medium", "low", "info")
+        json_file = lambda: target.with_suffix(".json")
+
+        if mode == "summary":
+            # A table of the findings for the job summary, read from the JSON report.
+            findings = [Finding.model_validate(f) for f in json.loads(json_file().read_text()).get("findings", [])]
+            count = {name: 0 for name in order}
+            for finding in findings:
+                count[finding.severity] = count.get(finding.severity, 0) + 1
+            print("| Critical | High | Medium | Low | Info |")
+            print("| --- | --- | --- | --- | --- |")
+            print("| " + " | ".join(str(count[name]) for name in order) + " |")
+            print()
+            print("| Severity | Finding | Location |")
+            print("| --- | --- | --- |")
+            for finding in findings[:50]:
+                title = (finding.title or finding.rule_id or "").replace("|", "/")
+                print("| " + str(finding.severity).upper() + " | " + title + " | " + str(finding.file) + ":" + str(finding.start_line) + " |")
+            if len(findings) > 50:
+                print("| ... | " + str(len(findings) - 50) + " more, see the reports | |")
+            sys.exit(0)
+
         data = json.loads(source.read_text())
         findings = [Finding.model_validate(f) for f in data.get("findings", [])]
         stats = data.get("stats") or {}
-
-        count = {name: 0 for name in ("critical", "high", "medium", "low", "info")}
+        count = {name: 0 for name in order}
         for finding in findings:
             count[finding.severity] = count.get(finding.severity, 0) + 1
         print("total=" + str(len(findings)))
@@ -207,16 +252,49 @@ runs:
             print(name + "=" + str(count[name]))
         print("model-calls=" + str(stats.get("tokens", {}).get("calls", 0)))
 
-        if fmt == "json":
+        # The report in the requested format is written under the requested name. A JSON report
+        # and an HTML report are always written next to it, each with its own extension.
+        renderers = {
+            "sarif": lambda: to_sarif(findings, stats.get("model", "")),
+            "md": lambda: to_markdown(findings, stats),
+            "html": lambda: to_html(findings, stats),
+        }
+        json_report = json_file()
+        html_file = target.with_suffix(".html")
+        target.write_text(source.read_text() if fmt == "json" else renderers[fmt]())
+        if html_file != target:
+            html_file.write_text(to_html(findings, stats))
+        if json_report == target:
             source.replace(target)
         else:
-            renderers = {
-                "sarif": lambda: to_sarif(findings, stats.get("model", "")),
-                "md": lambda: to_markdown(findings, stats),
-                "html": lambda: to_html(findings, stats),
-            }
-            target.write_text(renderers[fmt]())
-            source.unlink()
+            source.replace(json_report)
         '
-        docker run --rm -i -v "$GITHUB_WORKSPACE/$ROOT:/src" --entrypoint python "$IMAGE" - \
-          "$FORMAT" "/src/$OUTPUT" <<< "$count_report" >> "$GITHUB_OUTPUT"
+        in_image() {
+          docker run --rm -i -v "$GITHUB_WORKSPACE/$ROOT:/src" --entrypoint python "$IMAGE" - \
+            "$1" "$FORMAT" "/src/$OUTPUT" <<< "$count_report"
+        }
+        # The counts, then the report files, one per line.
+        base=${OUTPUT%.*}
+        [ -n "$base" ] || base=$OUTPUT
+        counts=$(in_image count)
+        {
+          printf '%s\n' "$counts"
+          echo "report-files<<EOF"
+          for name in "$OUTPUT" "$base.json" "$base.html"; do echo "$GITHUB_WORKSPACE/$ROOT/$name"; done
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+        echo "ai-sast: $(printf '%s\n' "$counts" | tr '\n' ' ')"
+        # The findings are shown in the job's summary and counted in its log.
+        {
+          echo "## ai-sast scan"
+          echo
+          in_image summary
+        } >> "$GITHUB_STEP_SUMMARY"
+    - id: upload
+      name: Upload the reports as an artifact
+      if: inputs.upload != 'false'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.count.outputs.report-files }}
+        if-no-files-found: error

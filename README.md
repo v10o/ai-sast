@@ -163,11 +163,8 @@ steps:
     run: |
       echo "critical: ${{ steps.scan.outputs.critical }}, high: ${{ steps.scan.outputs.high }}"
       exit 1
-  - if: always()
-    uses: actions/upload-artifact@v4
-    with:
-      name: ai-sast-report
-      path: ai-sast-report.sarif
+  # The action has already uploaded the reports as an artifact. This step adds the SARIF report
+  # to code scanning.
   - if: always()
     uses: github/codeql-action/upload-sarif@v3
     with:
@@ -178,6 +175,11 @@ The step above scans with the scanner's default model, which runs in Ollama's cl
 sent to Ollama's servers. `OLLAMA_API_KEY` is a repository secret holding an API key of your Ollama
 account, created at https://ollama.com/settings/keys. Set `model` to use a different model.
 
+The action writes the report in the format you asked for, and a JSON report and an HTML report next to
+it. It uploads all three as an artifact named `ai-sast-report`, and shows a table of the findings in
+the job's summary. Set `upload: false` to leave the files in the workspace without uploading them,
+and `artifact-name` to name the artifact differently.
+
 The action only fails when the scan cannot run, for example because the model server is unreachable.
 The `Fail on high or critical findings` step is where this workflow sets its own standard; change the
 severities it checks, or remove the step, to set a different one. The action reports these outputs:
@@ -187,6 +189,7 @@ severities it checks, or remove the step, to set a different one. The action rep
 | `total` | Number of findings in the report |
 | `critical`, `high`, `medium`, `low`, `info` | Number of findings at that severity |
 | `model-calls` | Requests the model answered. Zero means the model was never reached, for example because a key was refused. |
+| `report-files` | The three report files, one path per line |
 
 To scan without a model, set `rules-only: true` instead. To use a model server you run yourself, set
 `model` and `base-url`: inside the container `localhost` is the container itself, so `base-url` must
@@ -214,6 +217,8 @@ because your code is sent to that server:
 | `diff` | Report only on lines changed since a git ref |
 | `semgrep-config`, `no-semgrep` | Which Semgrep rules to use |
 | `extra-args` | Any other `ai-sast scan` options |
+| `upload` | `true` to upload the reports as an artifact (default), `false` to only leave them in the workspace |
+| `artifact-name` | Name of the uploaded artifact (default `ai-sast-report`) |
 | `image` | Scanner image (default `ghcr.io/v10o/ai-sast:latest`; pin a release for a fixed version) |
 
 To run the container yourself instead, see [Docker image (for CI/CD)](#docker-image-for-cicd).
