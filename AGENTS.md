@@ -20,10 +20,19 @@ uv run pytest tests/test_scanner.py::test_rules_find_expected_sinks  # one test
 uv run ai-sast scan samples/vulnerable --rules-only --no-semgrep -v  # fast smoke test
 cd desktop && npm install && cd ..                                 # one-time Electron deps
 uv run ai-sast gui                                                 # desktop app from this repo
+docker build -t ai-sast .                                         # CLI image for CI/CD
 ```
 
-There is no CI, linter, formatter, or typechecker — `pytest` is the only gate. Match the surrounding
-compact style (`from __future__ import annotations`, dataclasses, pydantic, `Protocol`).
+There is no linter, formatter, or typechecker — `pytest` is the only gate. CI
+(`.github/workflows/ci.yml`) runs that suite on Python 3.11 and 3.13, and smoke-tests the Docker
+image on pull requests (its `--version` matches `pyproject.toml`, and scanning `samples/vulnerable`
+with `--fail-on high` exits `1`). `docker.yml` publishes the image to `ghcr.io/<owner>/ai-sast` on
+every push to `master` and on `v*` tags; its last job uses `.github/actions/scan` as another
+repository would. That composite action is how other repositories run a scan
+(`uses: <owner>/ai-sast/.github/actions/scan@v1`); its inputs are named after `ai-sast scan` options,
+so a new option that the action should expose needs matching names in its `action.yml` and README.
+Match the surrounding compact style (`from __future__ import
+annotations`, dataclasses, pydantic, `Protocol`).
 
 ## Layout
 
@@ -45,6 +54,15 @@ compact style (`from __future__ import annotations`, dataclasses, pydantic, `Pro
   not packaged (`hatch` ships only `src/ai_sast`) and not loaded automatically.
 - `install.sh` — user-facing installer (`--global`/`--scope`/`--with-semgrep`); keep its flags in
   sync with the README install docs.
+- `Dockerfile` — CLI image for CI/CD: scanner + Semgrep + git, code mounted at `/src` at run time,
+  `ai-sast` as entrypoint, runs as root. It sets git's `safe.directory=*` so a checkout owned by the
+  CI user is still listed by `git ls-files` (otherwise discovery silently falls back to a walk that
+  ignores `.gitignore`). `uv sync` in it must keep `--extra semgrep` and its cache mount, which keeps
+  uv's download cache out of the image. The image has no model server: a scan in it reaches a model
+  over the network, either Ollama's hosted API (`--provider ollama --base-url https://ollama.com
+  --model deepseek-v4.1-flash --allow-remote` with the key in `AI_SAST_API_KEY`) or a server the user
+  runs. The hosted API names the scanner's default model without `:cloud`, and the scanned code goes
+  to Ollama's servers: say so wherever this path is documented.
 - `samples/vulnerable/` — intentionally insecure fixture with real bugs and deliberate false
   alarms. Never "fix" or deploy it.
 - `genone-dev/` — unrelated vendored project with its own `.git`. Do not modify, build, scan, or
@@ -62,7 +80,7 @@ compact style (`from __future__ import annotations`, dataclasses, pydantic, `Pro
   the stub rather than adding browser-only DOM APIs.
 - Semgrep tests skip when `semgrep_exe()` returns `None`. `uv sync --extra semgrep` keeps it in
   `.venv/bin`; outside the venv use `uv tool install semgrep`.
-- Diff/baseline tests create throwaway git repos under `tmp_path` (this repo has no commits).
+- Diff/baseline tests create throwaway git repos under `tmp_path` (they never depend on this repo's own history).
 
 ## Invariants and gotchas
 
@@ -81,7 +99,7 @@ compact style (`from __future__ import annotations`, dataclasses, pydantic, `Pro
 - The version is duplicated in `pyproject.toml` and `src/ai_sast/__init__.py`; bump both together.
 - The custom-rule cache key includes `TRANSLATOR_VERSION` (`custom_rules.py`); bump it when the
   translation prompt or generated YAML shape changes.
-- This checkout has **no git commits yet**, so `--diff REF` and baselines against refs do not work
-  here.
+- The repo's history is a single commit (`c4f8a60`), so `--diff` has only `HEAD` to compare against
+  until more commits exist.
 - New CLI options should also be added to the README command reference and the env-var table
   (`AI_SAST_*`).

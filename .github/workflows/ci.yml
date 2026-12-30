@@ -1,0 +1,60 @@
+# Tests and an image smoke test. No real model is used anywhere.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-first: false
+      matrix:
+        # The oldest supported Python, and the one the Docker image is built on.
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      # --extra semgrep is required: a plain `uv sync` removes Semgrep and its tests skip.
+      - run: uv sync --extra semgrep
+      - run: uv run pytest
+
+  image:
+    # On master the "Publish Docker image" workflow builds and smoke-tests the image instead.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: ai-sast:pr
+      - name: Smoke-test the image
+        # The checkout is owned by the runner user while the container runs as root, which is the
+        # situation the image is built for. The sample has high findings, so --fail-on high
+        # must exit 1; 0 would mean the scan found nothing and 2 means it failed to run.
+        # The hosted model must be listed, which needs no key. The scanner must also refuse the
+        # address without --allow-remote, because the scanned code would leave the machine.
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          test "$(docker run --rm ai-sast:pr --version)" = "ai-sast $version"
+          cloud="ai-sast:pr check --provider ollama --base-url https://ollama.com --model deepseek-v4.1-flash"
+          docker run --rm $cloud --allow-remote > /dev/null
+
+          refused=0
+          docker run --rm $cloud > /dev/null 2>&1 || refused=$?
+          test "$refused" -eq 2
+
+          status=0
+          docker run --rm -v "$PWD/samples/vulnerable:/src:ro" ai-sast:pr \
+            scan . --rules-only --no-semgrep --fail-on high > /dev/null || status=$?
+          test "$status" -eq 1
