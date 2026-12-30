@@ -273,14 +273,16 @@ runs:
           docker run --rm -i -v "$GITHUB_WORKSPACE/$ROOT:/src" --entrypoint python "$IMAGE" - \
             "$1" "$FORMAT" "/src/$OUTPUT" <<< "$count_report"
         }
-        # The counts, then the report files, one per line.
+        # The counts, then the report files, one per line. realpath gives the upload step clean
+        # paths: it rejects the "/./" that a root of "." would otherwise produce.
         base=${OUTPUT%.*}
         [ -n "$base" ] || base=$OUTPUT
+        root_dir=$(realpath "$GITHUB_WORKSPACE/$ROOT")
         counts=$(in_image count)
         {
           printf '%s\n' "$counts"
           echo "report-files<<EOF"
-          for name in "$OUTPUT" "$base.json" "$base.html"; do echo "$GITHUB_WORKSPACE/$ROOT/$name"; done
+          for name in "$OUTPUT" "$base.json" "$base.html"; do echo "$root_dir/$name"; done
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
         echo "ai-sast: $(printf '%s\n' "$counts" | tr '\n' ' ')"
