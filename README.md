@@ -142,7 +142,8 @@ docker run --rm -e AI_SAST_API_KEY -v "$PWD:/src" ghcr.io/v10o/ai-sast \
 ### GitHub Action
 
 Other repositories can run a scan with the `scan` action, which pulls the image from GitHub Packages.
-Add it as a step in any workflow; it fails the job when a finding is at or above `fail-on`.
+Add it as a step in any workflow. Findings never fail the job: the action reports how many it found
+at each severity, and your workflow decides what to do with them.
 
 ```yaml
 permissions:
@@ -153,9 +154,15 @@ steps:
   - uses: actions/checkout@v4
     with:
       fetch-depth: 0        # only needed for `diff`
-  - uses: v10o/ai-sast/.github/actions/scan@v1
+  - id: scan
+    uses: v10o/ai-sast/.github/actions/scan@v1
     with:
       ollama-api-key: ${{ secrets.OLLAMA_API_KEY }}   # an API key of an Ollama account
+  - name: Fail on high or critical findings
+    if: steps.scan.outputs.high != '0' || steps.scan.outputs.critical != '0'
+    run: |
+      echo "critical: ${{ steps.scan.outputs.critical }}, high: ${{ steps.scan.outputs.high }}"
+      exit 1
   - if: always()
     uses: actions/upload-artifact@v4
     with:
@@ -170,6 +177,16 @@ steps:
 The step above scans with the scanner's default model, which runs in Ollama's cloud, so your code is
 sent to Ollama's servers. `OLLAMA_API_KEY` is a repository secret holding an API key of your Ollama
 account, created at https://ollama.com/settings/keys. Set `model` to use a different model.
+
+The action only fails when the scan cannot run, for example because the model server is unreachable.
+The `Fail on high or critical findings` step is where this workflow sets its own standard; change the
+severities it checks, or remove the step, to set a different one. The action reports these outputs:
+
+| Output | Meaning |
+| --- | --- |
+| `total` | Number of findings in the report |
+| `critical`, `high`, `medium`, `low`, `info` | Number of findings at that severity |
+| `model-calls` | Requests the model answered. Zero means the model was never reached, for example because a key was refused. |
 
 To scan without a model, set `rules-only: true` instead. To use a model server you run yourself, set
 `model` and `base-url`: inside the container `localhost` is the container itself, so `base-url` must
@@ -189,7 +206,6 @@ because your code is sent to that server:
 | `root` | Folder to scan (default `.`) |
 | `output` | Report file, relative to `root` (default `ai-sast-report.sarif`) |
 | `format` | `sarif` (default), `md`, `json` or `html` |
-| `fail-on` | Fail the job at this severity or above (default `high`; empty never fails) |
 | `rules-only` | `true` to scan without a model (default `false`) |
 | `ollama-api-key` | API key of an Ollama account; the scan then uses a model in its cloud. Pass it from a secret |
 | `model`, `provider`, `base-url` | The model to use; see the notes on the image above |

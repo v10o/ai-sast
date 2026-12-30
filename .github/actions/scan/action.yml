@@ -1,7 +1,8 @@
 name: Scan
 description: >-
   Scan a checkout with ai-sast: rules find candidate vulnerabilities and a model confirms or rejects
-  them. The job fails when a finding is at or above `fail-on`. The scanner runs in a container.
+  them. Findings never fail the job: the action reports how many it found at each severity, and
+  the workflow decides what to do with them. The scanner runs in a container.
   With `ollama-api-key` the scan uses a model in Ollama's cloud, which means the code is sent to
   Ollama's servers. `model` with `base-url` points the scan at a model server you run yourself, and
   `rules-only` scans without a model.
@@ -15,11 +16,6 @@ inputs:
   format:
     description: Report format. `md`, `json`, `sarif` (the default) or `html`.
     default: sarif
-  fail-on:
-    description: >-
-      Fail the job when a finding is at or above this severity: `critical`, `high`, `medium`,
-      `low` or `info`. Leave it empty to never fail the job.
-    default: high
   rules-only:
     description: Scan without a model and report raw rule hits. `true` or `false`.
     default: "false"
@@ -68,8 +64,22 @@ inputs:
     description: Scanner image. Pin it to a release, such as `ghcr.io/v10o/ai-sast:1.2.3`, for a fixed version.
     default: ghcr.io/v10o/ai-sast:latest
 outputs:
-  exit-code:
-    description: "`0` when nothing at or above `fail-on` was found, `1` when the job is failed by such a finding, `2` when the scan could not run."
+  total:
+    description: Number of findings in the report.
+  critical:
+    description: Number of critical findings.
+  high:
+    description: Number of high findings.
+  medium:
+    description: Number of medium findings.
+  low:
+    description: Number of low findings.
+  info:
+    description: Number of info findings.
+  model-calls:
+    description: >-
+      Number of requests the model answered. Zero means the model was never reached, for example
+      because a key was refused, and a scan with no findings then means nothing was checked.
 runs:
   using: composite
   steps:
@@ -109,7 +119,6 @@ runs:
         ROOT: ${{ inputs.root }}
         OUTPUT: ${{ inputs.output }}
         FORMAT: ${{ inputs.format }}
-        FAIL_ON: ${{ inputs.fail-on }}
         RULES_ONLY: ${{ inputs.rules-only }}
         MODEL: ${{ inputs.model }}
         PROVIDER: ${{ inputs.provider }}
@@ -123,7 +132,9 @@ runs:
         EXTRA_ARGS: ${{ inputs.extra-args }}
         IMAGE: ${{ inputs.image }}
       run: |
-        args=(scan . --format "$FORMAT" -o "/src/$OUTPUT")
+        # The scan always writes JSON, the only report format that keeps each finding's exact
+        # severity. The next step writes the report in the chosen format from it.
+        args=(scan . --format json -o "/src/$OUTPUT.json")
 
         # --option VALUE when the input is set.
         value() { if [ -n "$2" ]; then args+=("$1" "$2"); fi; }
@@ -140,7 +151,6 @@ runs:
           ALLOW_REMOTE=true
         fi
 
-        value --fail-on "$FAIL_ON"
         flag --rules-only "$RULES_ONLY"
         value --model "$MODEL"
         value --provider "$PROVIDER"
@@ -159,9 +169,54 @@ runs:
         key_env=()
         if [ -n "$AI_SAST_API_KEY" ]; then key_env+=(-e AI_SAST_API_KEY); fi
 
-        # The job shell runs this with `-e`. The `|| status=$?` keeps a failed scan from ending the
-        # script before its exit code is recorded.
+        # Findings are a result for the workflow to act on, not a failure of this step, so the scan
+        # runs without a threshold. Any exit code other than 0 means the scan could not run; 1 is
+        # accepted as well, in case the workflow passed a threshold in `extra-args`.
         status=0
         docker run --rm "${key_env[@]}" -v "$GITHUB_WORKSPACE/$ROOT:/src" "$IMAGE" "${args[@]}" || status=$?
-        echo "exit-code=$status" >> "$GITHUB_OUTPUT"
-        exit "$status"
+        if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then exit "$status"; fi
+    - name: Count the findings and write the report in the chosen format
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        OUTPUT: ${{ inputs.output }}
+        FORMAT: ${{ inputs.format }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        # The scanner in the image counts the findings in the JSON report and renders the report
+        # format the workflow asked for from it.
+        count_report='
+        import json
+        import pathlib
+        import sys
+
+        from ai_sast.models import Finding
+        from ai_sast.report import to_html, to_markdown, to_sarif
+
+        fmt, target = sys.argv[1], pathlib.Path(sys.argv[2])
+        source = target.with_name(target.name + ".json")
+        data = json.loads(source.read_text())
+        findings = [Finding.model_validate(f) for f in data.get("findings", [])]
+        stats = data.get("stats") or {}
+
+        count = {name: 0 for name in ("critical", "high", "medium", "low", "info")}
+        for finding in findings:
+            count[finding.severity] = count.get(finding.severity, 0) + 1
+        print("total=" + str(len(findings)))
+        for name in count:
+            print(name + "=" + str(count[name]))
+        print("model-calls=" + str(stats.get("tokens", {}).get("calls", 0)))
+
+        if fmt == "json":
+            source.replace(target)
+        else:
+            renderers = {
+                "sarif": lambda: to_sarif(findings, stats.get("model", "")),
+                "md": lambda: to_markdown(findings, stats),
+                "html": lambda: to_html(findings, stats),
+            }
+            target.write_text(renderers[fmt]())
+            source.unlink()
+        '
+        docker run --rm -i -v "$GITHUB_WORKSPACE/$ROOT:/src" --entrypoint python "$IMAGE" - \
+          "$FORMAT" "/src/$OUTPUT" <<< "$count_report" >> "$GITHUB_OUTPUT"
