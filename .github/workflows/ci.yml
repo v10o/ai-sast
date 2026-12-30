@@ -13,7 +13,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
-      fail-first: false
+      fail-fast: false
       matrix:
         # The oldest supported Python, and the one the Docker image is built on.
         python: ["3.11", "3.13"]
