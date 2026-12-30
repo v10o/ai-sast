@@ -9,6 +9,14 @@ web page.
 
 Always run through `uv` (manages the venv and the `ai-sast` entry point):
 
+CI (`.github/workflows/`): `ci.yml` runs the test suite on Python 3.11 and 3.13 and smoke-tests the
+Docker image on pull requests; `docker.yml` publishes it to `ghcr.io/<owner>/ai-sast`. Neither uses a
+real model. `.github/actions/scan` is the composite action other repositories use to run a scan in
+the published image. The image has no model server: with the `ollama-api-key` input the scan reaches a
+model through Ollama's hosted API, so the scanned code goes to Ollama's servers. That key is a
+secret of the repository that calls the action; this repository holds none, and its workflows never
+use a model.
+
 ```bash
 uv sync                                                        # install dependencies
 uv run pytest                                                  # full test suite
@@ -17,6 +25,7 @@ uv run pytest tests/test_scanner.py::test_rules_find_expected_sinks   # one test
 uv run ai-sast scan samples/vulnerable --rules-only --no-semgrep      # smoke-test the scanner quickly
 cd desktop && npm install                                      # one-time: Electron for the desktop app
 uv run ai-sast gui                                             # run the desktop app from this repo
+docker build -t ai-sast .                                     # CLI image for CI/CD (code mounted at /src)
 ```
 
 Token accounting (`src/ai_sast/tokens.py`): `TokenMeter` counts prompt/completion tokens from server

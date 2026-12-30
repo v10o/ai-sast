@@ -1,0 +1,11 @@
+# Only pyproject.toml, uv.lock, README.md and src/ are needed to build the image.
+.*
+*.html
+00*
+ai-sast-report.*
+desktop
+genone-dev
+node_modules
+**/__pycache__
+samples
+tests

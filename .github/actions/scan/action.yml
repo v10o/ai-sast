@@ -1,0 +1,165 @@
+name: Scan
+description: >-
+  Scan a checkout with ai-sast: rules find candidate vulnerabilities and a model confirms or rejects
+  them. The job fails when a finding is at or above `fail-on`. The scanner runs in a container.
+  With `ollama-api-key` the scan uses a model in Ollama's cloud, which means the code is sent to
+  Ollama's servers. `model` with `base-url` points the scan at a model server you run yourself, and
+  `rules-only` scans without a model.
+inputs:
+  root:
+    description: Folder to scan, relative to the repository root.
+    default: "."
+  output:
+    description: Where to write the report, relative to `root`.
+    default: ai-sast-report.sarif
+  format:
+    description: Report format. `md`, `json`, `sarif` (the default) or `html`.
+    default: sarif
+  fail-on:
+    description: >-
+      Fail the job when a finding is at or above this severity: `critical`, `high`, `medium`,
+      `low` or `info`. Leave it empty to never fail the job.
+    default: high
+  rules-only:
+    description: Scan without a model and report raw rule hits. `true` or `false`.
+    default: "false"
+  model:
+    description: >-
+      Model to use instead of the default one. With `ollama-api-key` the default is
+      `deepseek-v4.1-flash`. With `base-url` it is a model on that server, such as
+      `qwen2.5-coder:7b`.
+    default: ""
+  provider:
+    description: "`ollama` (the default) or `openai`."
+    default: ""
+  base-url:
+    description: >-
+      Address of the model server, as the container sees it (for example a host on the Docker
+      network, not `localhost`).
+    default: ""
+  allow-remote:
+    description: Allow a model server that is not on localhost. `true` or `false`. Your code is sent to it.
+    default: "false"
+  api-key:
+    description: API key for an OpenAI-compatible server that requires one. Pass it from a secret.
+    default: ""
+  ollama-api-key:
+    description: >-
+      API key of an Ollama account, created at https://ollama.com/settings/keys. The scan then uses
+      a model in Ollama's cloud. Pass it from a secret. Your code is sent to Ollama's servers.
+    default: ""
+  diff:
+    description: >-
+      Only report on lines changed since this git ref, for example `origin/main`. Needs a full
+      clone, which `actions/checkout` gives with `fetch-depth` 0.
+    default: ""
+  semgrep-config:
+    description: >-
+      Semgrep rules: a `.yml` file, a folder, or a registry pack such as `p/react`. Leave empty
+      for the default, `p/default`.
+    default: ""
+  no-semgrep:
+    description: Skip Semgrep. `true` or `false`.
+    default: "false"
+  extra-args:
+    description: Any other `ai-sast scan` options, for example `--no-review --workers 4`.
+    default: ""
+  image:
+    description: Scanner image. Pin it to a release, such as `ghcr.io/v10o/ai-sast:1.2.3`, for a fixed version.
+    default: ghcr.io/v10o/ai-sast:latest
+outputs:
+  exit-code:
+    description: "`0` when nothing at or above `fail-on` was found, `1` when the job is failed by such a finding, `2` when the scan could not run."
+runs:
+  using: composite
+  steps:
+    - name: Check that a model was chosen
+      # Without one the scanner would fall back to its default model, which runs in Ollama's cloud.
+      shell: bash
+      env:
+        RULES_ONLY: ${{ inputs.rules-only }}
+        MODEL: ${{ inputs.model }}
+        OLLAMA_API_KEY: ${{ inputs.ollama-api-key }}
+      run: |
+        if [ "$RULES_ONLY" != "true" ] && [ -z "$MODEL" ] && [ -z "$OLLAMA_API_KEY" ]; then
+          echo "::error::Set \`ollama-api-key\` to scan with a model in Ollama's cloud, \`model\` to scan with a model server you run, or \`rules-only: true\` to scan without a model."
+          exit 1
+        fi
+    - name: Log in to GitHub Packages and pull the scanner image
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        TOKEN: ${{ github.token }}
+        ACTOR: ${{ github.actor }}
+      run: |
+        echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+        docker pull "$IMAGE"
+    - name: Explain how to grant access to the image
+      if: failure()
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        echo "::error::Could not pull $IMAGE. The workflow needs the \`packages: read\` permission, and the image must be public or your account must have access to it."
+    - name: Scan
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        OUTPUT: ${{ inputs.output }}
+        FORMAT: ${{ inputs.format }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        RULES_ONLY: ${{ inputs.rules-only }}
+        MODEL: ${{ inputs.model }}
+        PROVIDER: ${{ inputs.provider }}
+        BASE_URL: ${{ inputs.base-url }}
+        ALLOW_REMOTE: ${{ inputs.allow-remote }}
+        AI_SAST_API_KEY: ${{ inputs.api-key }}
+        OLLAMA_API_KEY: ${{ inputs.ollama-api-key }}
+        DIFF: ${{ inputs.diff }}
+        SEMGREP_CONFIG: ${{ inputs.semgrep-config }}
+        NO_SEMGREP: ${{ inputs.no-semgrep }}
+        EXTRA_ARGS: ${{ inputs.extra-args }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        args=(scan . --format "$FORMAT" -o "/src/$OUTPUT")
+
+        # --option VALUE when the input is set.
+        value() { if [ -n "$2" ]; then args+=("$1" "$2"); fi; }
+        # --flag when the input is "true".
+        flag() { if [ "$2" = "true" ]; then args+=("$1"); fi; }
+
+        # With an Ollama API key the scan goes to Ollama's hosted API. It lists the scanner's default
+        # model as deepseek-v4.1-flash, without the ":cloud" a local server adds, and it is not on
+        # localhost, so the scanner must be told that the code may leave the machine.
+        if [ -n "$OLLAMA_API_KEY" ]; then
+          AI_SAST_API_KEY=$OLLAMA_API_KEY
+          BASE_URL=${BASE_URL:-https://ollama.com}
+          MODEL=${MODEL:-deepseek-v4.1-flash}
+          ALLOW_REMOTE=true
+        fi
+
+        value --fail-on "$FAIL_ON"
+        flag --rules-only "$RULES_ONLY"
+        value --model "$MODEL"
+        value --provider "$PROVIDER"
+        value --base-url "$BASE_URL"
+        flag --allow-remote "$ALLOW_REMOTE"
+        value --diff "$DIFF"
+        value --semgrep-config "$SEMGREP_CONFIG"
+        flag --no-semgrep "$NO_SEMGREP"
+        if [ -n "$EXTRA_ARGS" ]; then
+          read -r -a extra <<< "$EXTRA_ARGS"
+          args+=("${extra[@]}")
+        fi
+
+        # Secrets reach the container through the environment, not the command line. `-e NAME` with
+        # no value forwards the variable of that name from this step's environment.
+        key_env=()
+        if [ -n "$AI_SAST_API_KEY" ]; then key_env+=(-e AI_SAST_API_KEY); fi
+
+        # The job shell runs this with `-e`. The `|| status=$?` keeps a failed scan from ending the
+        # script before its exit code is recorded.
+        status=0
+        docker run --rm "${key_env[@]}" -v "$GITHUB_WORKSPACE/$ROOT:/src" "$IMAGE" "${args[@]}" || status=$?
+        echo "exit-code=$status" >> "$GITHUB_OUTPUT"
+        exit "$status"

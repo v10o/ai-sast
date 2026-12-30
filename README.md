@@ -101,6 +101,107 @@ Add these after `sh -s --`, for example `… | sh -s -- --global --with-semgrep`
 | `--uninstall` | Remove ai-sast (combine with `--global` or `--scope`) |
 | `-y` | Don't ask questions; use the defaults |
 
+### Docker image (for CI/CD)
+
+The image holds the scanner only (with Semgrep and git). You mount your checkout into it at run time,
+and the report is written back into that checkout, where your pipeline can upload it as an artifact.
+
+The image is built and published by this repository as `ghcr.io/v10o/ai-sast`, so a pipeline can pull
+it instead of building it. To build it yourself, use `docker build -t ai-sast .`.
+
+```bash
+docker run --rm -e AI_SAST_API_KEY -v "$PWD:/src" ghcr.io/v10o/ai-sast \
+  scan . --provider ollama --base-url https://ollama.com --model deepseek-v4.1-flash \
+  --allow-remote --format sarif -o /src/ai-sast-report.sarif
+```
+
+- **Paths are inside the container.** The checkout is mounted at `/src`, which is also the working
+  directory, so `scan .` covers the whole project and report paths are relative to its root. Write
+  the report under `/src` (`-o /src/...`) for it to land in the checkout. The container runs as root,
+  so the files it writes there are owned by root.
+- **Pass `--format`.** The default is Markdown whatever the file name in `-o` ends with.
+- **Exit codes pass through.** `--fail-on high` makes the run exit `1`, which fails the job. Upload
+  the report in an "always" step so it is published when the job fails too.
+- **Scans use a model in Ollama's cloud.** Set `AI_SAST_API_KEY` to an API key of your Ollama
+  account (create one at https://ollama.com/settings/keys), stored as a secret, and point ai-sast at
+  Ollama's hosted API as in the example above, which forwards the key from your environment. The
+  scanner's default model is `deepseek-v4.1-flash:cloud`; the hosted API lists the same model as
+  `deepseek-v4.1-flash`, without `:cloud`. **Your code is sent to Ollama's servers**, which is why
+  `--allow-remote` is required.
+- **Or use a model server you run yourself.** Inside the container `localhost` is the container, so
+  the model server has to be given with `--base-url`, for example `http://ollama:11434` for a service
+  in the same network. Such an address is not `localhost`, so ai-sast also needs `--allow-remote`. For
+  a scan with no model, use `--rules-only`.
+- **Semgrep's default rule pack is downloaded on every scan.** On a runner without internet access,
+  pass `--semgrep-config` with a local rule file or folder, or `--no-semgrep`. Otherwise the scan
+  waits about a minute and a half and then uses the built-in rules only.
+- **`--diff REF` needs the git history.** The checkout must contain `.git` and the ref, which means a
+  full clone rather than a shallow one in most CI setups.
+- **`--format pdf` is not available.** The image has no browser to print the PDF, so use `--format html`.
+
+### GitHub Action
+
+Other repositories can run a scan with the `scan` action, which pulls the image from GitHub Packages.
+Add it as a step in any workflow; it fails the job when a finding is at or above `fail-on`.
+
+```yaml
+permissions:
+  contents: read
+  packages: read          # pull the image
+  security-events: write  # upload the report to code scanning
+steps:
+  - uses: actions/checkout@v4
+    with:
+      fetch-depth: 0        # only needed for `diff`
+  - uses: v10o/ai-sast/.github/actions/scan@v1
+    with:
+      ollama-api-key: ${{ secrets.OLLAMA_API_KEY }}   # an API key of an Ollama account
+  - if: always()
+    uses: actions/upload-artifact@v4
+    with:
+      name: ai-sast-report
+      path: ai-sast-report.sarif
+  - if: always()
+    uses: github/codeql-action/upload-sarif@v3
+    with:
+      sarif_file: ai-sast-report.sarif
+```
+
+The step above scans with the scanner's default model, which runs in Ollama's cloud, so your code is
+sent to Ollama's servers. `OLLAMA_API_KEY` is a repository secret holding an API key of your Ollama
+account, created at https://ollama.com/settings/keys. Set `model` to use a different model.
+
+To scan without a model, set `rules-only: true` instead. To use a model server you run yourself, set
+`model` and `base-url`: inside the container `localhost` is the container itself, so `base-url` must
+be an address the runner's containers can reach, and such an address needs `allow-remote: true`
+because your code is sent to that server:
+
+```yaml
+  - uses: v10o/ai-sast/.github/actions/scan@v1
+    with:
+      model: qwen2.5-coder:7b
+      base-url: http://<model-host>:11434
+      allow-remote: true
+```
+
+| Input | Purpose |
+| --- | --- |
+| `root` | Folder to scan (default `.`) |
+| `output` | Report file, relative to `root` (default `ai-sast-report.sarif`) |
+| `format` | `sarif` (default), `md`, `json` or `html` |
+| `fail-on` | Fail the job at this severity or above (default `high`; empty never fails) |
+| `rules-only` | `true` to scan without a model (default `false`) |
+| `ollama-api-key` | API key of an Ollama account; the scan then uses a model in its cloud. Pass it from a secret |
+| `model`, `provider`, `base-url` | The model to use; see the notes on the image above |
+| `allow-remote` | `true` to allow a model server that is not on localhost |
+| `api-key` | API key for an OpenAI-compatible server; pass it from a secret |
+| `diff` | Report only on lines changed since a git ref |
+| `semgrep-config`, `no-semgrep` | Which Semgrep rules to use |
+| `extra-args` | Any other `ai-sast scan` options |
+| `image` | Scanner image (default `ghcr.io/v10o/ai-sast:latest`; pin a release for a fixed version) |
+
+To run the container yourself instead, see [Docker image (for CI/CD)](#docker-image-for-cicd).
+
 ---
 
 ## Quick start
